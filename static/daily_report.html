@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日報表</title>
-<link rel="stylesheet" href="css/pos.css?v=379">
-<link rel="stylesheet" href="css/dialog-theme.css?v=379">
+<link rel="stylesheet" href="css/pos.css?v=386">
+<link rel="stylesheet" href="css/dialog-theme.css?v=386">
 </head>
 <body>
 <div id="daily-report" v-cloak>
@@ -18,7 +18,9 @@
       </span>
       <button type="button" class="dr-link" @click="chooseDb">選擇資料庫</button>
       <span class="dr-label">日期</span>
+      <button type="button" class="dr-nav" title="前一天（←）" tabindex="-1" @click="stepDay(-1)">◀</button>
       <input type="date" v-model="date" @change="changeDate">
+      <button type="button" class="dr-nav" title="後一天（→）" tabindex="-1" @click="stepDay(1)">▶</button>
       <span v-if="row" class="dr-status" :class="{open: !row.closed}">{{ row.closed ? '已立帳' : '尚未立帳' }}</span>
     </div>
 
@@ -55,7 +57,7 @@
             <div class="dr-goods-lines">
               <div v-for="(line, i) in form.goods" :key="i" class="dr-line">
                 <input v-model="line.text" maxlength="30" :placeholder="i === 0 ? '廠商' : ''">
-                <input v-model="line.amount" inputmode="numeric" @change="line.amount = tidy(line.amount)" :class="{'dr-bad': invalid(line.amount, 'goods')}">
+                <input v-model="line.amount" inputmode="numeric" :placeholder="i === 0 ? '金額' : ''" @change="line.amount = tidy(line.amount)" :class="{'dr-bad': invalid(line.amount, 'goods')}">
               </div>
             </div>
           </div>
@@ -65,14 +67,18 @@
               <b>尚欠貨款</b>
               <button v-if="canAdd('owed')" type="button" class="dr-add" title="增加一列" @click="addLine('owed')">＋</button>
             </div>
-            <!-- Excel 每列只有一格、沒有公式，照樣做成單欄自由填寫，算法待老闆確認 -->
-            <div v-for="(line, i) in form.owed" :key="i" class="dr-line dr-line-single">
-              <input v-model="line.text" maxlength="30">
+            <!-- 只是記錄，不加總、不參與任何計算 -->
+            <div v-for="(line, i) in form.owed" :key="i" class="dr-line">
+              <input v-model="line.text" maxlength="30" :placeholder="i === 0 ? '廠商' : ''">
+              <input v-model="line.amount" inputmode="numeric" :placeholder="i === 0 ? '金額' : ''" @change="line.amount = tidy(line.amount)" :class="{'dr-bad': invalid(line.amount, 'owed')}">
             </div>
           </div>
           <div class="dr-side">
-            <div><b>累計現流</b><span>{{ money(view.cum_cash) }}</span></div>
-            <div><b>應付貨款</b><input v-model="form.payable" inputmode="numeric" @change="form.payable = tidy(form.payable)" :class="{'dr-bad': invalid(form.payable, 'payable')}"></div>
+            <div><b>累計現流</b><span>{{ money(row.cum_cash) }}</span></div>
+            <div class="dr-payable"><b>應付貨款</b>
+              <span><em>貨款</em>{{ money(view.goods) }}</span>
+              <span><em>備註</em>{{ money(view.note) }}</span>
+            </div>
             <div><b>尚餘現流</b><span>{{ money(view.remain) }}</span></div>
           </div>
           <div class="dr-v">{{ money(row.cum_goods) }}</div>
@@ -94,12 +100,16 @@
           <div v-for="list in lists" :key="list.kind" class="dr-box">
             <div class="dr-box-head">
               <b>{{ list.title }}</b>
+              <small v-if="list.hint" class="dr-hint">{{ list.hint }}</small>
               <button v-if="canAdd(list.kind)" type="button" class="dr-add" title="增加一列" @click="addLine(list.kind)">＋</button>
               <span class="dr-sum">{{ money(sums[list.kind]) }}</span>
             </div>
-            <div v-for="(line, i) in form[list.kind]" :key="i" class="dr-line">
-              <input v-model="line.text" maxlength="30" :placeholder="i === 0 ? list.textLabel : ''">
-              <input v-model="line.amount" inputmode="numeric" @change="line.amount = tidy(line.amount)" :class="{'dr-bad': invalid(line.amount, list.kind)}">
+            <div class="dr-goods-lines">
+              <div v-for="(line, i) in form[list.kind]" :key="i" class="dr-line">
+                <input v-model="line.text" maxlength="30" :placeholder="i === 0 ? list.textLabel : ''">
+                <input v-model="line.amount" inputmode="numeric" :placeholder="i === 0 ? '金額' : ''" @change="line.amount = tidy(line.amount)" :class="{'dr-bad': invalid(line.amount, list.kind), 'dr-income': income(line.amount, list.kind)}"
+                  :title="invalid(line.amount, list.kind) ? '請填整數' : ''">
+              </div>
             </div>
           </div>
         </div>
@@ -118,8 +128,8 @@
     </footer>
   </div>
 </div>
-<script src="js/vue.global.prod.js?v=379"></script>
-<script src="js/confirm.js?v=379"></script>
-<script src="js/daily_report.js?v=379"></script>
+<script src="js/vue.global.prod.js?v=386"></script>
+<script src="js/confirm.js?v=386"></script>
+<script src="js/daily_report.js?v=386"></script>
 </body>
 </html>

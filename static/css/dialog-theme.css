@@ -240,6 +240,9 @@ body { background: #ffffff; color: #1c1c1e; }
 .dr-db small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #8e8e93; font-size: 11pt; }
 .dialog-shell button.dr-link { min-width: 0; margin-right: auto; padding: 2px 4px; border: 0; background: transparent; color: #4977b1; }
 .dialog-shell button.dr-link:hover { background: transparent; text-decoration: underline; }
+.dialog-shell button.dr-nav { min-width: 0; padding: 2px 10px; border: none; border-radius: 6px;
+  background: #f2f2f7; color: #1c1c1e; font-size: 14pt; }
+.dialog-shell button.dr-nav:hover { background: #e5e5ea; }
 .dr-status { white-space: nowrap; padding: 2px 10px; border-radius: 6px; background: #e8eef5; }
 .dr-status.open { background: #e5e5ea; color: #636366; }
 
@@ -275,9 +278,18 @@ body { background: #ffffff; color: #1c1c1e; }
 .dr-row2 > .dr-goods { grid-column: 1; grid-row: 1 / 4; }
 .dr-row2 > .dr-owed { grid-column: 3; grid-row: 1 / 4; }
 .dr-row2 > .dr-side { grid-column: 4; grid-row: 1 / 4; display: grid; grid-template-rows: 1fr 1fr 1fr; }
-.dr-goods-lines { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+/* 兩欄等寬，分隔線畫在正中間的間隔裡 */
+.dr-goods-lines { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px;
+  background: linear-gradient(#e5e5ea, #e5e5ea) center / 1px 100% no-repeat; }
 .dr-side > div { display: flex; align-items: center; gap: 10px; padding: 4px 14px; border-bottom: 2px solid #1c1c1e; }
 .dr-side > div:last-child { border-bottom: 0; }
+/* 應付貨款照紙本括號寫法拆成貨款、備註兩行，都是自動計算 */
+.dr-side > .dr-payable { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr 1fr;
+  column-gap: 14px; row-gap: 0; padding-top: 2px; padding-bottom: 2px; background: #f2f2f7; }
+.dr-payable b { grid-row: 1 / 3; align-self: center; }
+.dr-side .dr-payable span { display: flex; justify-content: space-between; align-items: baseline; font-size: 13pt; }
+.dr-side .dr-payable span + span { border-top: 1px dashed #c7c7cc; }
+.dr-payable em { font-style: normal; font-weight: normal; font-size: 10pt; color: #8e8e93; }
 .dr-side b { font-size: 12pt; color: #3a3a3c; letter-spacing: 2px; white-space: nowrap; }
 .dr-side span { flex: 1; text-align: right; font-size: 17pt; font-weight: 600; }
 .dr-extra { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 14px; }
@@ -303,12 +315,13 @@ body { background: #ffffff; color: #1c1c1e; }
 .dr-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* 手填欄位:只留底線,像在紙上填寫;選擇器要壓過 .dialog-shell input:not([type="checkbox"]) */
-.dr-line { display: grid; grid-template-columns: minmax(0, 1fr) 7em; column-gap: 10px; }
-.dr-line-single { grid-template-columns: minmax(0, 1fr); }
+.dr-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 8px; }
 .dialog-shell .dr-paper input:not([type="checkbox"]) { min-width: 0; height: 30px; padding: 0 2px;
-  border: 0; border-bottom: 1px solid #d1d1d6; border-radius: 0; background: transparent; font-size: 13pt; }
+  border: 0; border-bottom: 1px solid #d1d1d6; border-radius: 0; background: #f3f7fc; font-size: 13pt; }
 .dialog-shell .dr-paper input:not([type="checkbox"]):focus { border-bottom: 2px solid #8fa8c8; outline: none; box-shadow: none; }
 .dialog-shell .dr-line input:last-child, .dialog-shell .dr-side input { text-align: right; }
-.dialog-shell .dr-line-single input:last-child { text-align: left; }
 .dialog-shell .dr-side input:not([type="checkbox"]) { flex: 1; font-size: 15pt; font-weight: 600; }
 .dialog-shell .dr-paper input.dr-bad { border-bottom-color: #e74c3c; color: #e74c3c; }
+/* 收入用藍色：紅色已代表填錯，綠色在台灣會被讀成「跌」 */
+.dialog-shell .dr-paper input.dr-income { color: #2f6fc0; }
+.dr-hint { font-size: 10pt; color: #8e8e93; }

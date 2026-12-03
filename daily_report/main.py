@@ -51,18 +51,28 @@ class Bridge:
             self._logger.exception("日報表執行失敗")
             return {"ok": False, "error": "發生未預期的錯誤，詳細記錄已寫入 error.log"}
 
-    def _month(self, date):
+    def _pos(self, year, month):
         db_path = self._store.get_setting(DB_SETTING)
-        pos_days, pos_error = {}, ""
         if not db_path:
-            pos_error = "尚未選擇 POS 資料庫"
-        else:
-            try:
-                pos_days = read_month(db_path, date.year, date.month)
-            except PosReadError as exc:
-                pos_error = str(exc)
+            return {}, "尚未選擇 POS 資料庫"
+        try:
+            return read_month(db_path, year, month), ""
+        except PosReadError as exc:
+            return {}, str(exc)
+
+    def _month(self, date):
+        # 累計現流跨月接續：從日報表第一筆資料的月份逐月算到上個月底
+        start = self._store.first_date()
+        opening = 0
+        if start:
+            y, m = int(start[:4]), int(start[5:7])
+            while (y, m) < (date.year, date.month):
+                rows = calc.build_month(y, m, self._pos(y, m)[0], self._store.month_entries(y, m), opening, start)
+                opening = rows[-1]["remain"]
+                y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+        pos_days, pos_error = self._pos(date.year, date.month)
         entries = self._store.month_entries(date.year, date.month)
-        return calc.build_month(date.year, date.month, pos_days, entries), pos_error
+        return calc.build_month(date.year, date.month, pos_days, entries, opening, start), pos_error
 
     def _day(self, text):
         date = _parse_date(text)

@@ -75,17 +75,15 @@ class _Sheet:
         self.label(x + w / 2, y + head / 2 + 1.5, label, max_w=w - 2)
         self.text(x + w - PAD, y + h - 3.6, value, VALUE, bold=True, align="right", max_w=w - 2 * PAD)
 
-    def lines(self, x, y, w, items, count, line_h, size=9.5, text_only=False):
+    def lines(self, x, y, w, items, count, line_h, size=9.5):
         """count 列有虛線的明細，文字靠左、金額靠右。"""
         for i in range(count):
             ly = y + line_h * (i + 1)
             self.dotted(x + PAD, ly, w - 2 * PAD)
             if i < len(items):
                 item = items[i]
-                self.text(x + PAD, ly - 1.3, item["text"], size,
-                          max_w=(w - 2 * PAD) * (1 if text_only else 0.64))
-                if not text_only:
-                    self.text(x + w - PAD, ly - 1.3, money(item["amount"]), size, align="right")
+                self.text(x + PAD, ly - 1.3, item["text"], size, max_w=(w - 2 * PAD) * 0.64)
+                self.text(x + w - PAD, ly - 1.3, money(item["amount"]), size, align="right")
 
     def list_head(self, x, y, w, title, total):
         self.label(x + PAD, y + 5.2, title, 10.5, align="left")
@@ -158,15 +156,24 @@ def _draw_day(s, row):
     s.text(c1 + c2 - PAD, top2 + 31.8, money(row["goods_total"]), 11, bold=True, align="right")
     s.box(c1 + c2, top2, c3, h2)
     s.list_head(c1 + c2, top2, c3, "尚欠貨款", None)
-    # 尚欠貨款照 Excel 每列一格，只有文字
-    s.lines(c1 + c2, top2 + HEAD, c3, entry["owed"], shown(entry["owed"]), line_h, 9, text_only=True)
+    # 尚欠貨款只是記錄，不加總、不參與任何計算
+    s.lines(c1 + c2, top2 + HEAD, c3, entry["owed"], shown(entry["owed"]), line_h, 9)
     x4 = c1 + c2 + c3
-    for i, (label, value) in enumerate([("累計現流", row["cum_cash"]), ("應付貨款", entry["payable"]),
+    for i, (label, value) in enumerate([("累計現流", row["cum_cash"]), ("應付貨款", None),
                                         ("尚餘現流", row["remain"])]):
         ry = top2 + h2 / 3 * i
         s.box(x4, ry, c4, h2 / 3)
         s.label(x4 + PAD, ry + h2 / 6 + 1.6, label, 10.5, align="left")
-        s.text(x4 + c4 - PAD, ry + h2 / 6 + 2.2, money(value), 14, bold=True, align="right")
+        if value is not None:
+            s.text(x4 + c4 - PAD, ry + h2 / 6 + 2.2, money(value), 14, bold=True, align="right")
+        if i == 1:
+            # 照紙本括號寫法：應付貨款拆成貨款、備註上下兩格
+            for k, (name, amount) in enumerate((("貨款", row["goods"]), ("備註", row["note_total"]))):
+                ly = ry + h2 / 6 * k
+                if k:
+                    s.dotted(x4 + 24, ly, c4 - 24 - PAD)
+                s.text(x4 + 26, ly + h2 / 12 + 1.4, name, 8.5, gray=True)
+                s.text(x4 + c4 - PAD, ly + h2 / 12 + 1.6, money(amount), 11, bold=True, align="right")
 
     # 第三段：每日個績｜①～⑩，上方當日、下方累計；POS 只有 6 位員工，⑦～⑩ 留空
     top3, h3 = top2 + h2, 30

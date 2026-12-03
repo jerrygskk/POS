@@ -7,7 +7,11 @@ import unittest
 
 from tests.base import fresh_db
 
+import datetime
+import logging
+
 from daily_report import calc, pdf_export
+from daily_report.main import Bridge
 from daily_report.pos_reader import PosReadError, read_month
 from daily_report.store import Store, StoreError
 
@@ -80,12 +84,12 @@ class StoreTest(unittest.TestCase):
 
     def test_round_trip_skips_blank_lines(self):
         self.store.save_day("2026-11-05", {
-            "weather": "雨", "payable": 3000,
+            "weather": "雨",
             "goods": [{"text": "甲廠", "amount": 1200}, {"text": "", "amount": None}],
             "expense": [{"text": "收回", "amount": -50}], "owed": [], "note": [{"text": "垃圾袋", "amount": 30}]})
         entry = self.store.month_entries(2026, 11)["2026-11-05"]
         self.assertEqual(entry["weather"], "雨")
-        self.assertEqual(entry["payable"], 3000)
+        self.assertEqual(self.store.first_date(), "2026-11-05")
         self.assertEqual(entry["goods"], [{"text": "甲廠", "amount": 1200}])
         self.assertEqual(entry["expense"][0]["amount"], -50)
 
@@ -97,7 +101,7 @@ class StoreTest(unittest.TestCase):
             self.store.save_day("2026-11-05", {"owed": lines(*range(1, 8))})
         self.store.save_day("2026-11-06", {"owed": [{"text": "大成配件 12000", "amount": 5}]})
         self.assertEqual(self.store.month_entries(2026, 11)["2026-11-06"]["owed"],
-                         [{"text": "大成配件 12000", "amount": None}])
+                         [{"text": "大成配件 12000", "amount": 5}])
         self.assertEqual(len(self.store.month_entries(2026, 11)["2026-11-05"]["goods"]), 2)
         self.store.save_day("2026-11-05", {"goods": lines(5)})
         self.assertEqual(self.store.month_entries(2026, 11)["2026-11-05"]["goods"][0]["amount"], 5)
@@ -109,7 +113,7 @@ class StoreTest(unittest.TestCase):
 
 
 def entry(**kw):
-    base = {"weather": "", "payable": None, "goods": [], "owed": [], "note": [], "expense": []}
+    base = {"weather": "", "goods": [], "owed": [], "note": [], "expense": []}
     base.update(kw)
     return base
 
@@ -127,13 +131,15 @@ class CalcTest(unittest.TestCase):
         rows = self.rows()
         self.assertEqual(len(rows), 30)
         d1, d2, d3 = rows[:3]
-        self.assertEqual((d1["balance"], d1["remain"], d1["cum_cash"]), (900, 900, 900))
+        # 尚餘現流＝當日餘額＋累計現流－貨款－備註：900＋0－2000－30
+        self.assertEqual((d1["balance"], d1["cum_cash"], d1["remain"]), (900, 0, -1130))
         self.assertEqual(d1["note_total"], 30)
-        # 未立帳:營業額空白、餘額空白,累計現流照扣開支
+        # 未立帳:營業額空白、餘額空白,現流照扣開支與貨款
         self.assertIsNone(d2["revenue"])
         self.assertIsNone(d2["balance"])
-        self.assertEqual((d2["cum_revenue"], d2["cum_expense"], d2["cum_cash"]), (1000, 300, 700))
-        self.assertEqual((d3["expense"], d3["balance"], d3["cum_cash"]), (30, 470, 1170))
+        self.assertEqual((d2["cum_revenue"], d2["cum_expense"], d2["cum_cash"]), (1000, 300, -1130))
+        self.assertEqual(d2["remain"], -1830)
+        self.assertEqual((d3["expense"], d3["balance"], d3["cum_cash"], d3["remain"]), (30, 470, -1830, -1360))
         self.assertEqual(d3["cum_employees"][:2], [600, 900])
         self.assertEqual(d1["emp_active"], [True, True, False, False, False, False])
 
@@ -152,6 +158,47 @@ class CalcTest(unittest.TestCase):
         self.assertEqual(d1["weekday"], "星期日")
 
 
+class PaperCashTest(unittest.TestCase):
+    """紙本 11/1～11/4 的實際算例；起始的 10,000 用備註填負數帶入。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.store = Store(os.path.join(self.tmp, "daily_report.db"))
+        self.pos = {"2026-11-01": {"revenue": 20000, "employees": [10000, 10000, 0, 0, 0, 0]},
+                    "2026-11-02": {"revenue": 15000, "employees": [7500, 7500, 0, 0, 0, 0]},
+                    "2026-11-03": {"revenue": 13000, "employees": [6500, 6500, 0, 0, 0, 0]},
+                    "2026-11-04": {"revenue": 12000, "employees": [6000, 6000, 0, 0, 0, 0]}}
+        self.days = {"2026-11-01": {"goods": lines(3000), "note": lines(-10000, 1000), "expense": lines(20)},
+                     "2026-11-02": {},
+                     "2026-11-03": {"note": lines(5000), "expense": lines(300)},
+                     "2026-11-04": {"goods": lines(10000), "note": lines(1000), "expense": lines(100)}}
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_four_days_match_paper(self):
+        entries = {k: entry(**v) for k, v in self.days.items()}
+        rows = calc.build_month(2026, 11, self.pos, entries)
+        self.assertEqual([r["cum_cash"] for r in rows[:4]], [0, 25980, 40980, 48680])
+        self.assertEqual([r["remain"] for r in rows[:4]], [25980, 40980, 48680, 49580])
+        self.assertEqual([r["balance"] for r in rows[:4]], [19980, 15000, 12700, 11900])
+        self.assertEqual((rows[3]["goods"], rows[3]["note_total"]), (10000, 1000))
+
+    def test_carries_across_months_from_first_entry(self):
+        # 只有手填資料、沒選 POS：10/31 起始 10,000，11 月要接續上個月底的尚餘現流
+        self.store.save_day("2026-10-31", {"note": lines(-10000)})
+        self.store.save_day("2026-11-01", {"note": lines(1000)})
+        bridge = Bridge(self.store, logging.getLogger("test"))
+        rows, _ = bridge._month(datetime.date(2026, 11, 1))
+        self.assertEqual((rows[0]["cum_cash"], rows[0]["remain"]), (10000, 9000))
+
+    def test_days_before_first_entry_not_counted(self):
+        pos = {"2026-11-01": {"revenue": 5000, "employees": [5000, 0, 0, 0, 0, 0]},
+               "2026-11-02": {"revenue": 700, "employees": [700, 0, 0, 0, 0, 0]}}
+        rows = calc.build_month(2026, 11, pos, {}, 0, "2026-11-02")
+        self.assertEqual((rows[0]["remain"], rows[1]["cum_cash"], rows[1]["remain"]), (0, 0, 700))
+
+
 class PdfTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -160,7 +207,7 @@ class PdfTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_pdfs_written(self):
-        full = entry(weather="晴", payable=99999,
+        full = entry(weather="晴",
                      goods=lines(*[123456] * 12), owed=lines(*[50000] * 6),
                      note=lines(*[30] * 12), expense=lines(*[-1500] * 12))
         pos = {"2026-11-01": {"revenue": 1234567, "employees": [1, 2, 3, 4, 5, 6]}}

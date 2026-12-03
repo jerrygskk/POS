@@ -1,12 +1,13 @@
 // 日報表(獨立程式 daily_report/main.py 的畫面)。
 // 營業額與個績唯讀、取自 POS 已立帳的資料;其餘手填,按「儲存」才寫入。
 // 明細列數上限照老闆的 Excel 每日頁,PDF 格子也依此配置;畫面先給 4 列,按「＋」逐列加到上限。
-const SHOWN = 4;
+// 當日貨款分左右兩欄，8 筆＝畫面上 4 列
+const SHOWN = { goods: 8, owed: 4, note: 4, expense: 4 };
 const LIMITS = { goods: 12, owed: 6, note: 12, expense: 12 };
 // 紙本下方的明細框;當日貨款、尚欠貨款在上方各自的格子裡
 const LISTS = [
   { kind: "note", title: "備註", textLabel: "雜支內容" },
-  { kind: "expense", title: "開(收)支明細", textLabel: "項目（收入填負數）" },
+  { kind: "expense", title: "開(收)支明細", textLabel: "項目", hint: "收入填負數" },
 ];
 const TITLES = { goods: "當日貨款", owed: "尚欠貨款", note: "備註", expense: "開(收)支明細" };
 const CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩";
@@ -30,7 +31,7 @@ function money(value) {
 
 // 比較有無修改時略過空白列:只是按「＋」多出的空列不算修改
 function snapshot(form) {
-  const data = { weather: form.weather, payable: form.payable };
+  const data = { weather: form.weather };
   for (const kind in LIMITS) data[kind] = form[kind].filter(line => line.text.trim() || String(line.amount).trim());
   return JSON.stringify(data);
 }
@@ -39,19 +40,21 @@ function snapshot(form) {
 function parseAmount(text) {
   const value = String(text ?? "").trim().replace(/,/g, "");
   if (!value) return null;
+  // 會計寫法 (200) 也當負數，畫面一律顯示成 -200
+  const paren = value.match(/^\((\d+)\)$/);
+  if (paren) return -Number(paren[1]);
   return /^-?\d+$/.test(value) ? Number(value) : NaN;
 }
 
 function blankForm() {
-  const form = { weather: "", payable: "" };
-  for (const kind in LIMITS) form[kind] = Array.from({ length: SHOWN }, () => ({ text: "", amount: "" }));
+  const form = { weather: "" };
+  for (const kind in LIMITS) form[kind] = Array.from({ length: SHOWN[kind] }, () => ({ text: "", amount: "" }));
   return form;
 }
 
 function formFrom(entry) {
   const form = blankForm();
   form.weather = entry.weather;
-  form.payable = entry.payable === null ? "" : money(entry.payable);
   for (const kind in LIMITS)
     entry[kind].forEach((line, i) => {
       form[kind][i] = { text: line.text, amount: line.amount === null ? "" : money(line.amount) };
@@ -77,6 +80,14 @@ window.DailyReportApp = {
     }
     this._fit = () => this.fitPaper();
     window.addEventListener("resize", this._fit);
+    // 左右鍵換日;正在輸入欄位或有對話框時方向鍵要留給游標移動
+    window.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || document.querySelector(".modal-overlay")) return;
+      event.preventDefault();
+      this.stepDay(event.key === "ArrowLeft" ? -1 : 1);
+    });
     this.$nextTick(this._fit);
     // 初始焦點不可停在日期欄:鍵盤或滾輪會直接改掉日期
     this.$nextTick(() => this.$refs.weather && this.$refs.weather.focus());
@@ -102,9 +113,10 @@ window.DailyReportApp = {
       const { goods, note, expense } = this.sums;
       const balance = r.revenue === null ? null : r.revenue - expense;
       return {
-        expense, note, goods, balance, remain: balance,
+        expense, note, goods, balance,
+        // 累計現流是前一天的尚餘現流，不受今天的修改影響
+        remain: r.cum_cash + (r.revenue ?? 0) - expense - goods - note,
         cum_expense: r.cum_expense - r.expense + expense,
-        cum_cash: r.cum_cash + r.expense - expense,
         goods_total: r.cum_goods + goods,
       };
     },
@@ -141,8 +153,9 @@ window.DailyReportApp = {
     toggleWeather(value) { this.form.weather = this.form.weather === value ? "" : value; },
     invalid(text, kind) {
       const value = parseAmount(text);
-      return Number.isNaN(value) || (kind !== "expense" && value < 0);
+      return Number.isNaN(value) || (!["expense", "note"].includes(kind) && value < 0);
     },
+    income(text, kind) { return kind === "expense" && parseAmount(text) < 0; },
     apply(data) {
       this.row = data.row;
       this.posError = data.pos_error;
@@ -155,6 +168,14 @@ window.DailyReportApp = {
     async load(date) {
       this.error = "";
       this.apply(await call("load", date));
+    },
+    stepDay(step) {
+      if (this.busy || !this.shownDate) return;
+      const [y, m, d] = this.shownDate.split("-").map(Number);
+      const next = new Date(y, m - 1, d + step);
+      const pad = n => String(n).padStart(2, "0");
+      this.date = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
+      return this.changeDate();
     },
     async changeDate() {
       const target = this.date;
@@ -180,8 +201,7 @@ window.DailyReportApp = {
       }
     },
     payload() {
-      const data = { weather: this.form.weather, payable: parseAmount(this.form.payable) };
-      if (Number.isNaN(data.payable) || data.payable < 0) throw new Error("應付貨款必須是 0 以上的整數");
+      const data = { weather: this.form.weather };
       for (const [kind, title] of Object.entries(TITLES)) {
         data[kind] = this.form[kind].map((line, i) => {
           const amount = parseAmount(line.amount);
