@@ -62,17 +62,22 @@ class Bridge:
 
     def _month(self, date):
         # 累計現流跨月接續：從日報表第一筆資料的月份逐月算到上個月底
+        # 前幾個月讀不到 POS 時營業額會當 0，現流跟著錯，所以錯誤要顯示出來，不能只看本月
         start = self._store.first_date()
-        opening = 0
+        opening, history_error = 0, ""
         if start:
             y, m = int(start[:4]), int(start[5:7])
             while (y, m) < (date.year, date.month):
-                rows = calc.build_month(y, m, self._pos(y, m)[0], self._store.month_entries(y, m), opening, start)
+                pos_days, error = self._pos(y, m)
+                if error and not history_error:
+                    history_error = f"{y} 年 {m} 月{error}"
+                rows = calc.build_month(y, m, pos_days, self._store.month_entries(y, m), opening, start)
                 opening = rows[-1]["remain"]
                 y, m = (y + 1, 1) if m == 12 else (y, m + 1)
         pos_days, pos_error = self._pos(date.year, date.month)
         entries = self._store.month_entries(date.year, date.month)
-        return calc.build_month(date.year, date.month, pos_days, entries, opening, start), pos_error
+        rows = calc.build_month(date.year, date.month, pos_days, entries, opening, start)
+        return rows, pos_error or history_error
 
     def _day(self, text):
         date = _parse_date(text)

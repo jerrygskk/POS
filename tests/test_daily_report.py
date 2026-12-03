@@ -125,7 +125,7 @@ class CalcTest(unittest.TestCase):
         entries = {"2026-11-01": entry(expense=lines(100), goods=lines(2000), note=lines(30)),
                    "2026-11-02": entry(expense=lines(200), goods=lines(500)),
                    "2026-11-03": entry(expense=lines(50, -20))}
-        return calc.build_month(2026, 11, pos, entries)
+        return calc.build_month(2026, 11, pos, entries, 0, "2026-11-01")
 
     def test_daily_and_cumulative(self):
         rows = self.rows()
@@ -178,7 +178,7 @@ class PaperCashTest(unittest.TestCase):
 
     def test_four_days_match_paper(self):
         entries = {k: entry(**v) for k, v in self.days.items()}
-        rows = calc.build_month(2026, 11, self.pos, entries)
+        rows = calc.build_month(2026, 11, self.pos, entries, 0, "2026-11-01")
         self.assertEqual([r["cum_cash"] for r in rows[:4]], [0, 25980, 40980, 48680])
         self.assertEqual([r["remain"] for r in rows[:4]], [25980, 40980, 48680, 49580])
         self.assertEqual([r["balance"] for r in rows[:4]], [19980, 15000, 12700, 11900])
@@ -196,7 +196,22 @@ class PaperCashTest(unittest.TestCase):
         pos = {"2026-11-01": {"revenue": 5000, "employees": [5000, 0, 0, 0, 0, 0]},
                "2026-11-02": {"revenue": 700, "employees": [700, 0, 0, 0, 0, 0]}}
         rows = calc.build_month(2026, 11, pos, {}, 0, "2026-11-02")
-        self.assertEqual((rows[0]["remain"], rows[1]["cum_cash"], rows[1]["remain"]), (0, 0, 700))
+        self.assertEqual((rows[0]["cum_cash"], rows[0]["remain"]), (None, None))
+        self.assertEqual((rows[1]["cum_cash"], rows[1]["remain"]), (0, 700))
+
+    def test_no_entries_leaves_cash_blank(self):
+        pos = {"2026-11-01": {"revenue": 5000, "employees": [5000, 0, 0, 0, 0, 0]}}
+        rows = calc.build_month(2026, 11, pos, {})
+        self.assertEqual({(r["cum_cash"], r["remain"]) for r in rows}, {(None, None)})
+
+    def test_history_month_pos_error_is_reported(self):
+        # 上個月讀不到 POS 時營業額當 0，現流會不準，畫面必須看得到錯誤
+        self.store.save_day("2026-10-31", {"note": lines(-10000)})
+        self.store.set_setting("pos_db_path", os.path.join(self.tmp, "missing.db"))
+        bridge = Bridge(self.store, logging.getLogger("test"))
+        bridge._pos = lambda y, m: ({}, "讀取失敗") if m == 10 else ({}, "")
+        _, error = bridge._month(datetime.date(2026, 11, 1))
+        self.assertIn("2026 年 10 月", error)
 
 
 class PdfTest(unittest.TestCase):

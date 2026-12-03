@@ -114,8 +114,10 @@ window.DailyReportApp = {
       const balance = r.revenue === null ? null : r.revenue - expense;
       return {
         expense, note, goods, balance,
-        // 累計現流是前一天的尚餘現流，不受今天的修改影響
-        remain: r.cum_cash + (r.revenue ?? 0) - expense - goods - note,
+        // 累計現流是前一天的尚餘現流，不受今天的修改影響。
+        // 開始用日報表以前的日子後端給 null（留白）；有修改時預覽存檔後從 0 起算的結果
+        remain: r.cum_cash === null && !this.dirty ? null
+          : (r.cum_cash ?? 0) + (r.revenue ?? 0) - expense - goods - note,
         cum_expense: r.cum_expense - r.expense + expense,
         goods_total: r.cum_goods + goods,
       };

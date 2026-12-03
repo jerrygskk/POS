@@ -13,8 +13,8 @@ def build_month(year, month, pos_days, entries, opening=0, start=None):
     """回傳當月每一天的報表列（list，索引 0＝1 日）。
 
     尚未立帳的日子營業額、個績、當日餘額為 None；累計時營業額當 0，手填數字照常加總。
-    opening＝上個月底的尚餘現流；start＝日報表第一天有資料的日期，之前的日子不累計現流，
-    否則開始用日報表以前的 POS 營業額會被算進現金。
+    opening＝上個月底的尚餘現流；start＝日報表第一天有資料的日期（None＝還沒有任何資料）。
+    start 之前的日子累計現流、尚餘現流為 None：開始用日報表以前的 POS 營業額不算進現金。
     """
     rows = []
     cum = {"revenue": 0, "expense": 0, "goods": 0}
@@ -35,8 +35,9 @@ def build_month(year, month, pos_days, entries, opening=0, start=None):
         cum["expense"] += expense
         cum["goods"] += goods
         # 照紙本：累計現流＝前一天的尚餘現流（跨月接續）；應付貨款＝當日貨款＋備註（備註是現金付的雜支）
-        cum_cash = cash
-        if start is None or key >= start:
+        started = start is not None and key >= start
+        cum_cash = cash if started else None
+        if started:
             cash = cum_cash + (revenue or 0) - expense - goods - note
         if employees:
             cum_emp = [a + b for a, b in zip(cum_emp, employees)]
@@ -61,7 +62,7 @@ def build_month(year, month, pos_days, entries, opening=0, start=None):
             "cum_goods": goods_before,   # 累計貨款＝到前一天（Excel G5）
             "goods_total": cum["goods"],  # 總貨款＝含當天（Excel G8、總表 J 欄）
             "note_total": note,
-            "remain": cash,               # 尚餘現流＝當日餘額＋累計現流－貨款－備註
+            "remain": cash if started else None,               # 尚餘現流＝當日餘額＋累計現流－貨款－備註
             "entry": entry,
         })
     return rows
