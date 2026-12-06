@@ -26,6 +26,15 @@ class TestBackup(unittest.TestCase):
         self.assertLessEqual(
             len(glob.glob(os.path.join(bdir, "pos_day_*.db"))), 7)
 
+    def test_prefix_keeps_rotations_apart(self):
+        # 日報表與 POS 共用 backups 資料夾：各自輪替，不可刪到對方的檔
+        bdir = os.path.join(self.tmp, "backups"); os.makedirs(bdir)
+        for d in range(1, 10):
+            open(os.path.join(bdir, f"pos_day_202601{d:02d}.db"), "w").close()
+        run_auto_backup(self.db, prefix="daily_report")
+        self.assertEqual(len(glob.glob(os.path.join(bdir, "pos_day_*.db"))), 9)
+        self.assertEqual(len(glob.glob(os.path.join(bdir, "daily_report_day_*.db"))), 1)
+
     def test_failure_silent(self):
         run_auto_backup(os.path.join(self.tmp, "no_such.db"))  # 不拋例外
 

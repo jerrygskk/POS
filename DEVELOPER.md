@@ -252,7 +252,8 @@ main.py → RuntimePaths.detect() → 版號檢查 → 升級前備份 → init_
   - 往回算前幾個月時任何一個月讀不到 POS，錯誤要顯示在畫面上：那個月營業額會當 0，現流跟著錯。
   - 個績只顯示當月到該日為止有過業績的員工（`emp_active`），其餘留白。
 - **畫面** `static/daily_report.html` 照紙本格子排，沿用 `dialog-theme.css` 公版與 `PosConfirm`，依視窗高度自動縮放（最小 70%）。
-- **線上更新**：流程與 POS 相同（`lib/app_update.py`＋前端 `app_update.js`），由 `Bridge.update(step)` 對前端開放；release 上的檔名是 `DailyReport.exe`（`selfupdate.DAILY_REPORT_ASSET`），換檔時沿用本機檔名 `日報表.exe`。有未儲存修改或正在存檔時不問，存完才問。⚠️ 版號跟 POS 共用，所以每次發版兩支都要重新打包上傳；只改 POS 的版本日報表也會提示更新。
+- **線上更新**：流程與 POS 相同（`lib/app_update.py`＋前端 `app_update.js`），由 `Bridge.update(step)` 對前端開放；exe 與 release 上的檔名都是 `DailyReport.exe`（`selfupdate.DAILY_REPORT_ASSET`），檔名不用中文以免部分系統出問題，視窗標題仍是「日報表」。有未儲存修改或正在存檔時不問，存完才問。⚠️ 版號跟 POS 共用，所以每次發版兩支都要重新打包上傳；只改 POS 的版本日報表也會提示更新。
+- **自動備份**：開啟時沿用 POS 的 `run_auto_backup`（日 7、週 4、月 12 份），存到 exe 旁的 `backups/`，檔名開頭 `daily_report_` 與 POS 的 `pos_` 分開輪替；異地備份資料夾直接讀 POS 設定頁的 `backup_extra_dir`（唯讀），日報表沒有自己的設定。失敗只寫 error.log，不擋開啟。
 - **PDF**（reportlab，只裝在這支；字型用系統微軟正黑體）：日報表 A4 直式一面兩天，單日版面以 A4 橫式座標畫好再縮 1/√2 放進上下半張；固定配對單數日在上（1、2 日一面），整月匯出只印有資料的那幾面。明細空白時只畫 4 列，格子高度跟著列數縮。月總表照 Excel 總表 22 欄。
 
 ### 線上更新
@@ -336,7 +337,7 @@ Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
 python -m PyInstaller --clean --noconfirm POS.spec
 ```
 
-日報表（產出 `dist/日報表.exe`，需 `reportlab`；版本資訊讀 `version_info_daily.txt`，圖示與 POS 共用 `assets/POS.ico`）：
+日報表（產出 `dist/DailyReport.exe`，需 `reportlab`；版本資訊讀 `version_info_daily.txt`，圖示與 POS 共用 `assets/POS.ico`）：
 
 ```powershell
 python -m PyInstaller --clean --noconfirm daily_report/daily_report.spec
@@ -354,7 +355,7 @@ python -m PyInstaller --clean --noconfirm daily_report/daily_report.spec
 python tools/publish_release.py
 ```
 
-同一個 release 上傳 `POS.exe` 與 `DailyReport.exe`（從 `dist/日報表.exe` 複製到 `dist/upload/` 改名後上傳）；兩個檔案在建草稿時一起上傳，公開後無法補檔。工具核對兩個 exe 版本、工作區乾淨且 HEAD 為該版 tag、遠端有同 tag、該版未公開、有 `release_note_v{版號}.md`；建草稿後逐一核對兩個檔案的檔名、大小、SHA-256 才公開（公開後改不回來）。`gh release` 帶 `-R jerrygskk/POS`；`gh api` 不支援 `-R`，寫完整路徑；檔案路徑不得含 `#`。
+同一個 release 上傳 `dist/` 的 `POS.exe` 與 `DailyReport.exe`（gh 以本機檔名當 release 檔名）；兩個檔案在建草稿時一起上傳，公開後無法補檔。工具核對兩個 exe 版本、工作區乾淨且 HEAD 為該版 tag、遠端有同 tag、該版未公開、有 `release_note_v{版號}.md`；建草稿後逐一核對兩個檔案的檔名、大小、SHA-256 才公開（公開後改不回來）。`gh release` 帶 `-R jerrygskk/POS`；`gh api` 不支援 `-R`，寫完整路徑；檔案路徑不得含 `#`。
 
 ## 5. 版號控制
 

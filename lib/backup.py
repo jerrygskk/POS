@@ -82,23 +82,24 @@ def backup_after_close(db_path, backup_dir, business_date, extra_dir=None):
     return failed
 
 
-def _run_gfs(db_path, bdir):
+def _run_gfs(db_path, bdir, prefix):
     today = datetime.date.today()
     tags = {"day": today.strftime("%Y%m%d"),
             "week": f"{today.isocalendar()[0]}W{today.isocalendar()[1]:02d}",
             "month": today.strftime("%Y%m")}
     for kind, tag in tags.items():
-        pattern = os.path.join(bdir, f"pos_{kind}_*.db")
+        pattern = os.path.join(bdir, f"{prefix}_{kind}_*.db")
         if any(tag in os.path.basename(p) for p in glob.glob(pattern)):
             continue  # 本期已備
-        _snapshot(db_path, os.path.join(bdir, f"pos_{kind}_{tag}.db"))
+        _snapshot(db_path, os.path.join(bdir, f"{prefix}_{kind}_{tag}.db"))
         files = sorted(glob.glob(pattern))
         for old in files[:-KEEP[kind]]:
             os.remove(old)
 
 
-def run_auto_backup(db_path, backup_dir=None, on_error=None, extra_dir=None):
-    """本機與異地各跑一套日／週／月輪替,兩處互不影響。回傳值只代表本機備份是否成功。"""
+def run_auto_backup(db_path, backup_dir=None, on_error=None, extra_dir=None, prefix="pos"):
+    """本機與異地各跑一套日／週／月輪替,兩處互不影響。回傳值只代表本機備份是否成功。
+    prefix 是備份檔名開頭:日報表與 POS 共用同一個 backups 資料夾,開頭不同才不會互相輪替刪檔。"""
     def report(message, exc):
         if on_error is not None:
             try:
@@ -113,13 +114,13 @@ def run_auto_backup(db_path, backup_dir=None, on_error=None, extra_dir=None):
         bdir = os.fspath(backup_dir) if backup_dir is not None else os.path.join(
             os.path.dirname(os.path.abspath(db_path)), "backups")
         os.makedirs(bdir, exist_ok=True)
-        _run_gfs(db_path, bdir)
+        _run_gfs(db_path, bdir, prefix)
     except Exception as exc:
         report("自動備份失敗", exc)
         done = False
     try:
         if offsite_ready(extra_dir):
-            _run_gfs(db_path, os.fspath(extra_dir))
+            _run_gfs(db_path, os.fspath(extra_dir), prefix)
     except Exception as exc:
         report("異地備份失敗", exc)
     return done

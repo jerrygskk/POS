@@ -14,9 +14,10 @@ if __package__ in (None, "") and not getattr(sys, "frozen", False):
 
 from daily_report import calc, pdf_export
 from lib import selfupdate
+from lib.backup import run_auto_backup
 from lib.app_update import AppUpdater
 from lib.application_errors import InternalError, ValidationError
-from daily_report.pos_reader import PosReadError, read_month
+from daily_report.pos_reader import PosReadError, read_backup_dir, read_month
 from daily_report.store import Store, StoreError
 
 DB_SETTING = "pos_db_path"
@@ -183,6 +184,18 @@ class Bridge:
         return answer == 1
 
 
+def auto_backup(store, data_dir, logger):
+    """開啟時備份 daily_report.db：本機 backups 資料夾，加上 POS 設定的異地備份資料夾。
+    異地位置沿用 POS 的設定，日報表沒有自己的設定頁；失敗只寫 error.log，不擋開啟。"""
+    pos_db = store.get_setting(DB_SETTING)
+    try:
+        run_auto_backup(store.db_path, Path(data_dir) / "backups",
+                        on_error=lambda message, exc: logger.error("%s：%s", message, exc),
+                        extra_dir=read_backup_dir(pos_db) if pos_db else "", prefix="daily_report")
+    except Exception:
+        logger.exception("自動備份失敗")
+
+
 def main():
     data_dir, static_dir = runtime_dirs()
     logger = logging.getLogger("daily_report")
@@ -194,6 +207,7 @@ def main():
         logger.error("".join(traceback.format_exception(exc)))
         ctypes.windll.user32.MessageBoxW(None, f"無法開啟日報表資料檔：{exc}", "日報表", 0x10)
         raise SystemExit(1)
+    auto_backup(store, data_dir, logger)
     # 主 logger 門檻是 ERROR；查詢新版失敗是 warning，另開一個才寫得進 error.log
     update_logger = logging.getLogger("daily_report.update")
     update_logger.setLevel(logging.WARNING)

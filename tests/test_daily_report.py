@@ -11,8 +11,8 @@ import datetime
 import logging
 
 from daily_report import calc, pdf_export
-from daily_report.main import Bridge
-from daily_report.pos_reader import PosReadError, read_month
+from daily_report.main import Bridge, auto_backup
+from daily_report.pos_reader import PosReadError, read_backup_dir, read_month
 from daily_report.store import Store, StoreError
 
 
@@ -212,6 +212,40 @@ class PaperCashTest(unittest.TestCase):
         bridge._pos = lambda y, m: ({}, "讀取失敗") if m == 10 else ({}, "")
         _, error = bridge._month(datetime.date(2026, 11, 1))
         self.assertIn("2026 年 10 月", error)
+
+
+class AutoBackupTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.store = Store(os.path.join(self.tmp, "daily_report.db"))
+        self.offsite = os.path.join(self.tmp, "offsite")
+        os.makedirs(self.offsite)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def files(self, folder):
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def test_backs_up_locally_and_to_pos_offsite_folder(self):
+        pos = fresh_db(self.tmp)
+        conn = sqlite3.connect(pos)
+        with conn:
+            conn.execute("INSERT INTO Setting(key, value) VALUES('backup_extra_dir', ?)", (self.offsite,))
+        conn.close()
+        self.store.set_setting("pos_db_path", pos)
+        self.assertEqual(read_backup_dir(pos), self.offsite)
+        auto_backup(self.store, self.tmp, logging.getLogger("test"))
+        local = self.files(os.path.join(self.tmp, "backups"))
+        self.assertEqual(len(local), 3)  # 日、週、月各一份
+        self.assertTrue(all(name.startswith("daily_report_") for name in local))
+        self.assertEqual(self.files(self.offsite), local)
+
+    def test_without_pos_only_local(self):
+        auto_backup(self.store, self.tmp, logging.getLogger("test"))
+        self.assertEqual(len(self.files(os.path.join(self.tmp, "backups"))), 3)
+        self.assertEqual(self.files(self.offsite), [])
+        self.assertEqual(read_backup_dir(os.path.join(self.tmp, "missing.db")), "")
 
 
 class UpdateBridgeTest(unittest.TestCase):
