@@ -1,6 +1,7 @@
 """日報表：讀 POS 已立帳的營業額與個績，加上老闆手填的開支與貨款，產生日報與月總表 PDF。"""
 import ctypes
 import datetime
+import functools
 import logging
 import sys
 import traceback
@@ -12,6 +13,9 @@ if __package__ in (None, "") and not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from daily_report import calc, pdf_export
+from lib import selfupdate
+from lib.app_update import AppUpdater
+from lib.application_errors import InternalError, ValidationError
 from daily_report.pos_reader import PosReadError, read_month
 from daily_report.store import Store, StoreError
 
@@ -36,16 +40,18 @@ def _parse_date(text):
 class Bridge:
     """前端呼叫的介面；回傳一律 {ok, data} 或 {ok: False, error}。"""
 
-    def __init__(self, store, logger):
+    def __init__(self, store, logger, updater=None):
         self._store = store
         self._logger = logger
+        # exe=None（從原始碼執行）時一律回報無新版
+        self._updater = updater or AppUpdater(exe=None, logger=logger)
         self._window = None
         self._dirty = False
 
     def _respond(self, func, *args):
         try:
             return {"ok": True, "data": func(*args)}
-        except (StoreError, PosReadError) as exc:
+        except (StoreError, PosReadError, ValidationError, InternalError) as exc:
             return {"ok": False, "error": str(exc)}
         except Exception:
             self._logger.exception("日報表執行失敗")
@@ -153,6 +159,21 @@ class Bridge:
                                   lambda path: pdf_export.month_pdf(path, day.year, day.month, rows))
         return self._respond(run)
 
+    def update(self, step):
+        """線上更新（流程同 POS，前端沿用 app_update.js）；不收前端給的網址或路徑。"""
+        def run():
+            if step == "check":
+                return self._updater.check()
+            if step == "start":
+                return self._updater.start()
+            if step == "status":
+                return self._updater.status()
+            if step == "restart":
+                self._updater.restart(self._window)
+                return {"ok": True}
+            raise StoreError("未知的更新動作")
+        return self._respond(run)
+
     def on_closing(self):
         if not self._dirty:
             return True
@@ -173,14 +194,26 @@ def main():
         logger.error("".join(traceback.format_exception(exc)))
         ctypes.windll.user32.MessageBoxW(None, f"無法開啟日報表資料檔：{exc}", "日報表", 0x10)
         raise SystemExit(1)
+    # 主 logger 門檻是 ERROR；查詢新版失敗是 warning，另開一個才寫得進 error.log
+    update_logger = logging.getLogger("daily_report.update")
+    update_logger.setLevel(logging.WARNING)
+    update_logger.propagate = False
+    update_logger.addHandler(logging.FileHandler(data_dir / "error.log", encoding="utf-8", delay=True))
+    updater = AppUpdater(exe=selfupdate.frozen_exe(), logger=update_logger,
+                         fetch=functools.partial(selfupdate.fetch_latest,
+                                                 asset_name=selfupdate.DAILY_REPORT_ASSET))
     import webview
-    bridge = Bridge(store, logger)
+    bridge = Bridge(store, logger, updater)
     window = webview.create_window(
         "日報表", (static_dir / "daily_report.html").resolve().as_uri(),
         js_api=bridge, width=1180, height=760, min_size=(940, 600), maximized=True)
     bridge._window = window
     window.events.closing += bridge.on_closing
-    webview.start(gui="edgechromium")
+    updater.startup_cleanup()
+    try:
+        webview.start(gui="edgechromium")
+    finally:
+        updater.shutdown()
 
 
 if __name__ == "__main__":

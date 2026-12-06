@@ -252,6 +252,7 @@ main.py → RuntimePaths.detect() → 版號檢查 → 升級前備份 → init_
   - 往回算前幾個月時任何一個月讀不到 POS，錯誤要顯示在畫面上：那個月營業額會當 0，現流跟著錯。
   - 個績只顯示當月到該日為止有過業績的員工（`emp_active`），其餘留白。
 - **畫面** `static/daily_report.html` 照紙本格子排，沿用 `dialog-theme.css` 公版與 `PosConfirm`，依視窗高度自動縮放（最小 70%）。
+- **線上更新**：流程與 POS 相同（`lib/app_update.py`＋前端 `app_update.js`），由 `Bridge.update(step)` 對前端開放；release 上的檔名是 `DailyReport.exe`（`selfupdate.DAILY_REPORT_ASSET`），換檔時沿用本機檔名 `日報表.exe`。有未儲存修改或正在存檔時不問，存完才問。⚠️ 版號跟 POS 共用，所以每次發版兩支都要重新打包上傳；只改 POS 的版本日報表也會提示更新。
 - **PDF**（reportlab，只裝在這支；字型用系統微軟正黑體）：日報表 A4 直式一面兩天，單日版面以 A4 橫式座標畫好再縮 1/√2 放進上下半張；固定配對單數日在上（1、2 日一面），整月匯出只印有資料的那幾面。明細空白時只畫 4 列，格子高度跟著列數縮。月總表照 Excel 總表 22 欄。
 
 ### 線上更新
@@ -259,7 +260,7 @@ main.py → RuntimePaths.detect() → 版號檢查 → 升級前備份 → init_
 開啟時查 GitHub Releases，有新版詢問，核對後換檔重開；原始碼執行一律回報無更新。
 
 - **信任根**：維護者 GitHub 帳號（沒有程式碼簽章）。須維持帳號兩步驟驗證、repo「不可變更 release」。
-- **只認一種格式**：tag 為 `v`＋三段 ASCII 數字；asset 叫 `POS.exe`、狀態 `uploaded`、1 byte～500 MB、有 `sha256:`，網址正好是 `https://github.com/jerrygskk/POS/releases/download/v{版號}/POS.exe`。不符就安靜不更新。
+- **只認一種格式**：tag 為 `v`＋三段 ASCII 數字；asset 叫 `POS.exe`（日報表認 `DailyReport.exe`）、狀態 `uploaded`、1 byte～500 MB、有 `sha256:`，網址正好是 `https://github.com/jerrygskk/POS/releases/download/v{版號}/POS.exe`。不符就安靜不更新。
 - **詢問時機**：閒置才問（無對話框、未鎖畫面、購物車／進貨清單／標籤清單皆空、規格設定子視窗沒開）。
 - **權限**：`desktop.update.*` 員工可用，且不延長管理者閒置計時，否則下載進度輪詢會一直保持登入。
 - **換檔**：鎖畫面並攔按鍵（避免條碼槍輸入進收銀）。下載到 `.new`，重讀核對大小與 SHA-256，執行中 exe 改 `.old`、新檔改回（失敗還原）。⚠️ 以乾淨環境變數啟動新版，否則會誤用舊版 `_MEI*`。
@@ -335,13 +336,14 @@ Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
 python -m PyInstaller --clean --noconfirm POS.spec
 ```
 
-日報表（產出 `dist/日報表.exe`，需 `reportlab`）：
+日報表（產出 `dist/日報表.exe`，需 `reportlab`；版本資訊讀 `version_info_daily.txt`，圖示與 POS 共用 `assets/POS.ico`）：
 
 ```powershell
 python -m PyInstaller --clean --noconfirm daily_report/daily_report.spec
 ```
 
 - 本節是打包命令唯一來源。產出 `dist/POS.exe`，執行前將 `pos.db` 放在同層。
+- 發版時兩支都要重新打包：發布工具會核對兩個 exe 的版本都等於原始碼版號。
 - `console=False`：程式不得依賴 stdout／stderr，錯誤一律寫 `error.log`。
 - `POS.spec` 排除 `tkinter`、`pytest`，剔除 PATH 上 Git for Windows 混入的 OpenSSL DLL，`upx=False`（防毒誤判）。
 - `python-barcode` 內附字型未被收錄但不影響：字級傳 0，在載入字型前就回傳。
@@ -352,12 +354,12 @@ python -m PyInstaller --clean --noconfirm daily_report/daily_report.spec
 python tools/publish_release.py
 ```
 
-工具核對 exe 版本、工作區乾淨且 HEAD 為該版 tag、遠端有同 tag、該版未公開、有 `release_note_v{版號}.md`；建草稿後核對檔名、大小、SHA-256 才公開（公開後改不回來）。`gh release` 帶 `-R jerrygskk/POS`；`gh api` 不支援 `-R`，寫完整路徑；檔案路徑不得含 `#`。
+同一個 release 上傳 `POS.exe` 與 `DailyReport.exe`（從 `dist/日報表.exe` 複製到 `dist/upload/` 改名後上傳）；兩個檔案在建草稿時一起上傳，公開後無法補檔。工具核對兩個 exe 版本、工作區乾淨且 HEAD 為該版 tag、遠端有同 tag、該版未公開、有 `release_note_v{版號}.md`；建草稿後逐一核對兩個檔案的檔名、大小、SHA-256 才公開（公開後改不回來）。`gh release` 帶 `-R jerrygskk/POS`；`gh api` 不支援 `-R`，寫完整路徑；檔案路徑不得含 `#`。
 
 ## 5. 版號控制
 
 - 單一來源 `lib/version.py`（`__version__`），顯示版本一律 import，不寫死。
-- 進版一律 `python tools/bump_version.py {新版號}`；`version_info.txt` 由工具產生、不入庫，fresh clone 要先跑一次才能 build。
+- 進版一律 `python tools/bump_version.py {新版號}`；`version_info.txt`（POS）與 `version_info_daily.txt`（日報表）由工具產生、不入庫，fresh clone 要先跑一次才能 build。
 - 版號三碼 主.次.修，日常進第三碼。
 
 ## 6. 版本記錄
@@ -366,8 +368,8 @@ python tools/publish_release.py
 
 | 版本 | 摘要 |
 |------|------|
+| v1.0.1 | **日報表獨立工具與線上更新**。①新增給老闆用的日報表 exe：讀 POS 已立帳營業額與個績，手填貨款、開支、備註，算法照紙本（應付貨款拆兩格、現流跨月接續），可匯出日報與月總表 PDF。②日報表也能線上更新：同一個 release 放 `POS.exe` 與 `DailyReport.exe`，版號共用。③日報表改用 POS 的圖示。POS 本身功能不變。 |
 | v1.0.0 | **正式版，資料庫版號重新從 1 起算**。①退貨退款、立帳扣現金退款、帶銷售單退貨；退貨單送出後不可抽回。②商品報損（限管理者，只扣庫存、不影響帳務）。③異地備份資料夾。④銷售與退貨明細保留成交當下的品名與規格。⑤連續掃描不黏碼、商品資料防呆。⑥⚠️ 舊版資料庫無法開啟，也沒有升級步驟，換版時要同時換上新母版。 |
 | v0.2.1 | **每日立帳、作廢銷售單與單據更正，schema v28**。①銷售單加帳日，紀錄查詢的日期、合計、匯出改看帳日；v27 資料庫開啟時自動升級。②每日立帳（限管理者），立帳後該帳日的銷售單鎖住，沖帳只能走退貨。③作廢銷售單（限管理者、未立帳、尚無退貨單），原單保留、庫存沖回、不計入合計。④更正付款方式與修正操作者（銷售、進貨、退貨、盤點），每次留更正紀錄。 |
-| v0.2.0 | **會員、退貨返修與資料庫正規化，schema v27**。①會員名單、收銀查詢會員、紀錄查詢顯示會員電話。②收銀實售價欄、折數按鈕，付款方式改轉帳。③退貨返修流程與返新進貨，返修改為退貨單整張種類。④建立進貨單，庫存異動有明確來源；規格欄直接隸屬種類。⑤v27 以前的舊資料庫一律拒開。⑥修正大量收銀、盤點、返修、連點與焦點問題。 |
 
 本節只留最近三個版本；**被擠掉的逐版記錄全部在 [HISTORY.md](HISTORY.md)**，進版時把被擠掉的那一列搬過去。

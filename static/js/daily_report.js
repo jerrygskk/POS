@@ -91,6 +91,7 @@ window.DailyReportApp = {
     this.$nextTick(this._fit);
     // 初始焦點不可停在日期欄:鍵盤或滾輪會直接改掉日期
     this.$nextTick(() => this.$refs.weather && this.$refs.weather.focus());
+    PosAppUpdate.run(this.updateDeps());
   },
   computed: {
     // 只顯示檔名與所在資料夾名稱:完整路徑太長,放在滑鼠提示
@@ -127,6 +128,21 @@ window.DailyReportApp = {
     dirty(value) { call("set_dirty", value).catch(() => {}); },
   },
   methods: {
+    // 線上更新沿用 POS 的 app_update.js；有未儲存修改或正在存檔時先不問，存完才問
+    updateDeps() {
+      return {
+        api: { invoke: (action) => {
+          const step = action.split(".").pop();
+          if (step === "busy") return Promise.resolve({ busy: this.dirty || this.busy });
+          return call("update", step);
+        } },
+        confirm: PosConfirm,
+        lock: { _locked: false, lock() {}, unlock() {} },  // 更新畫面本身已擋住滑鼠與鍵盤
+        overlay: () => PosAppUpdate.createOverlay(),
+        wait: ms => new Promise(r => setTimeout(r, ms)),
+        hasModal: () => !!document.querySelector(".modal-overlay"),
+      };
+    },
     money,
     // 離開金額欄時補上千分位;不是整數就原樣留著,讓紅字提示看得到打錯的內容
     tidy(text) {

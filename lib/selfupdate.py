@@ -6,9 +6,10 @@
 
 流程：
 1. `fetch_latest` 查 releases/latest（只回已公開、非草稿、非 prerelease），`parse_release` 嚴格核對
-   tag、`POS.exe` asset、上傳狀態、大小上限、digest 與下載網址；任何一項不符就不更新。
+   tag、指定的 asset（POS 用 `POS.exe`，日報表用 `DailyReport.exe`）、上傳狀態、大小上限、
+   digest 與下載網址；任何一項不符就不更新。同一個 release 放兩支程式，版號共用。
 2. 呼叫端以 `acquire_update_lock` 取得跨行程更新鎖，從清理、下載、驗證到換檔全程持有。
-3. `download` 下載到 `POS.exe.new`：先刪舊暫存檔再以 "xb" 開檔，超過宣稱大小立即中止，
+3. `download` 下載到 `<執行中的 exe>.new`：先刪舊暫存檔再以 "xb" 開檔，超過宣稱大小立即中止，
    完成時核對大小與指紋；中止或不符就刪暫存檔。
 4. 換檔前 `verify_file` 從硬碟重讀一次核對（防別的行程或防毒軟體動到暫存檔）。
 5. `swap`：執行中的 exe 改名 `.old`（Windows 允許改名執行中的檔案，不能覆寫）→ `.new` 放回原名，
@@ -33,6 +34,8 @@ import truststore
 
 RELEASE_API = "https://api.github.com/repos/jerrygskk/POS/releases/latest"
 ASSET_NAME = "POS.exe"
+# 日報表在 release 上用英文檔名（GitHub 對非 ASCII 檔名的處理沒把握）；換檔時沿用店裡的檔名 日報表.exe
+DAILY_REPORT_ASSET = "DailyReport.exe"
 DOWNLOAD_PREFIX = "https://github.com/jerrygskk/POS/releases/download/"
 TIMEOUT = 20
 CHUNK = 256 * 1024
@@ -65,7 +68,7 @@ def get_url(url, headers=None):
                                   timeout=TIMEOUT, context=SSL_CONTEXT)
 
 
-def parse_release(data):
+def parse_release(data, asset_name=ASSET_NAME):
     """GitHub release JSON → {"version", "sha256", "size", "url"}；任何一項不符丟 ValueError。"""
     if not isinstance(data, dict):
         raise ValueError("版本資訊格式不符：不是物件")
@@ -73,27 +76,27 @@ def parse_release(data):
     if not isinstance(tag, str) or not _TAG_RE.fullmatch(tag):
         raise ValueError(f"版本標籤格式不符：{tag!r}")
     assets = data.get("assets")
-    found = [a for a in assets if isinstance(a, dict) and a.get("name") == ASSET_NAME] \
+    found = [a for a in assets if isinstance(a, dict) and a.get("name") == asset_name] \
         if isinstance(assets, list) else []
     if len(found) != 1:
-        raise ValueError(f"release {tag} 沒有唯一的 {ASSET_NAME}")
+        raise ValueError(f"release {tag} 沒有唯一的 {asset_name}")
     asset = found[0]
     if asset.get("state") != "uploaded":
-        raise ValueError(f"{ASSET_NAME} 尚未上傳完成：{asset.get('state')!r}")
+        raise ValueError(f"{asset_name} 尚未上傳完成：{asset.get('state')!r}")
     size = asset.get("size")
     if type(size) is not int or not 0 < size <= MAX_SIZE:
-        raise ValueError(f"{ASSET_NAME} 大小不符：{size!r}")
+        raise ValueError(f"{asset_name} 大小不符：{size!r}")
     digest = asset.get("digest")
     m = _DIGEST_RE.fullmatch(digest) if isinstance(digest, str) else None
     if not m:
-        raise ValueError(f"{ASSET_NAME} 指紋格式不符：{digest!r}")
+        raise ValueError(f"{asset_name} 指紋格式不符：{digest!r}")
     url = asset.get("browser_download_url")
-    if url != f"{DOWNLOAD_PREFIX}{tag}/{ASSET_NAME}":
-        raise ValueError(f"{ASSET_NAME} 下載網址不符：{url!r}")
+    if url != f"{DOWNLOAD_PREFIX}{tag}/{asset_name}":
+        raise ValueError(f"{asset_name} 下載網址不符：{url!r}")
     return {"version": tag[1:], "sha256": m.group(1).lower(), "size": size, "url": url}
 
 
-def fetch_latest(opener=get_url):
+def fetch_latest(opener=get_url, asset_name=ASSET_NAME):
     """查最新正式版並核對格式；還沒有任何 release（HTTP 404）回 None，其餘錯誤往上丟。"""
     try:
         with opener(RELEASE_API, headers={"Accept": "application/vnd.github+json"}) as r:
@@ -102,7 +105,7 @@ def fetch_latest(opener=get_url):
         if e.code == 404:
             return None
         raise
-    return parse_release(data)
+    return parse_release(data, asset_name)
 
 
 def _remove(path):

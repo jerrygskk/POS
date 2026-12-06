@@ -6,6 +6,7 @@ build/
 dist/
 # 由 tools/bump_version.py 自動產生,build 時才需要
 version_info.txt
+version_info_daily.txt
 
 # 含店內資料與人名,絕不入庫(公開 repo)
 *.xlsm

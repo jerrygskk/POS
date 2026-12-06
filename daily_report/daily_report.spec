@@ -19,6 +19,7 @@ _STATIC = [
     ('static/css/dialog-theme.css', 'static/css'),
     ('static/js/vue.global.prod.js', 'static/js'),
     ('static/js/confirm.js', 'static/js'),
+    ('static/js/app_update.js', 'static/js'),
     ('static/js/daily_report.js', 'static/js'),
 ]
 
@@ -46,6 +47,8 @@ exe = EXE(
     a.datas,
     [],
     name='日報表',
+    version=os.path.join(_ROOT, 'version_info_daily.txt'),
+    icon=os.path.join(_ROOT, 'assets', 'POS.ico'),  # 與 POS 同一個圖示
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

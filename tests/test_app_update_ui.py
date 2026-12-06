@@ -42,6 +42,12 @@ class AppUpdateUiTests(unittest.TestCase):
                                 cwd=ROOT, text=True, capture_output=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_daily_report_deps_without_pos_drafts(self):
+        # 日報表沒有收銀／進貨／標籤草稿，閒置與否只看 busy 回報
+        self._run('''const{deps}=make({"desktop.update.busy":[{busy:true},{busy:false}]});
+delete deps.checkout;delete deps.labels;delete deps.receive;
+assert.equal(await U.isIdle(deps),false);assert.equal(await U.isIdle(deps),true);''')
+
     def test_no_update_does_nothing(self):
         self._run('''const{deps,log}=make({"desktop.update.check":[{available:false}]});
 await U.run(deps);assert.deepEqual(flat(log),["desktop.update.check"]);''')

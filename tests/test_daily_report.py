@@ -214,6 +214,50 @@ class PaperCashTest(unittest.TestCase):
         self.assertIn("2026 年 10 月", error)
 
 
+class UpdateBridgeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.store = Store(os.path.join(self.tmp, "daily_report.db"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_source_run_reports_no_update(self):
+        bridge = Bridge(self.store, logging.getLogger("test"))
+        result = bridge.update("check")
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["data"]["available"])
+
+    def test_steps_route_to_updater_and_errors_are_shown(self):
+        from lib.application_errors import ValidationError
+
+        class FakeUpdater:
+            def __init__(self):
+                self.calls = []
+
+            def check(self):
+                return {"available": True, "version": "9.9.9", "current": "1.0.0"}
+
+            def start(self):
+                raise ValidationError("目前沒有可安裝的新版本")
+
+            def status(self):
+                return {"state": "done", "got": 1, "total": 1}
+
+            def restart(self, window):
+                self.calls.append(window)
+
+        fake = FakeUpdater()
+        bridge = Bridge(self.store, logging.getLogger("test"), fake)
+        bridge._window = "win"
+        self.assertEqual(bridge.update("check")["data"]["version"], "9.9.9")
+        self.assertEqual(bridge.update("start"), {"ok": False, "error": "目前沒有可安裝的新版本"})
+        self.assertEqual(bridge.update("status")["data"]["state"], "done")
+        self.assertTrue(bridge.update("restart")["ok"])
+        self.assertEqual(fake.calls, ["win"])
+        self.assertFalse(bridge.update("x")["ok"])
+
+
 class PdfTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

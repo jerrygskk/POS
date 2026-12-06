@@ -16,13 +16,19 @@ _spec.loader.exec_module(pr)
 VERSION = "0.1.2"
 TAG = "v0.1.2"
 EXE_BYTES = b"fake exe"
+DAILY_BYTES = b"fake daily report"
 SHA = hashlib.sha256(EXE_BYTES).hexdigest()
+DAILY_SHA = hashlib.sha256(DAILY_BYTES).hexdigest()
+FILES = {"POS.exe": (SHA, len(EXE_BYTES)), "DailyReport.exe": (DAILY_SHA, len(DAILY_BYTES))}
 
 
 def release(**override):
+    """asset＝覆寫 POS.exe 的欄位；日報表檔案固定正確。"""
     asset = {"name": "POS.exe", "state": "uploaded", "size": len(EXE_BYTES), "digest": f"sha256:{SHA}"}
     asset.update(override.pop("asset", {}))
-    data = {"tag_name": TAG, "assets": [asset]}
+    daily = {"name": "DailyReport.exe", "state": "uploaded", "size": len(DAILY_BYTES),
+             "digest": f"sha256:{DAILY_SHA}"}
+    data = {"tag_name": TAG, "assets": [asset, daily]}
     data.update(override)
     return data
 
@@ -71,11 +77,15 @@ class PureFunctionTests(unittest.TestCase):
         self.assertFalse(pr.same_version("0.1.3", "0.1.2"))
 
     def test_release_problems(self):
-        self.assertEqual(pr.release_problems(release(), VERSION, SHA, len(EXE_BYTES)), [])
-        for bad in (release(tag_name="v0.1.1"), release(assets=[]),
-                    release(asset={"state": "starter"}), release(asset={"size": 1}),
-                    release(asset={"digest": "sha256:" + "0" * 64})):
-            self.assertEqual(len(pr.release_problems(bad, VERSION, SHA, len(EXE_BYTES))), 1, bad)
+        self.assertEqual(pr.release_problems(release(), VERSION, FILES), [])
+        for bad in (release(tag_name="v0.1.1"), release(asset={"state": "starter"}),
+                    release(asset={"size": 1}), release(asset={"digest": "sha256:" + "0" * 64})):
+            self.assertEqual(len(pr.release_problems(bad, VERSION, FILES)), 1, bad)
+        # 少任何一個檔案都不能公開
+        self.assertEqual(len(pr.release_problems(release(assets=[]), VERSION, FILES)), 2)
+        only_pos = release()
+        only_pos["assets"] = only_pos["assets"][:1]
+        self.assertEqual(pr.release_problems(only_pos, VERSION, FILES), ["找不到 DailyReport.exe"])
 
     def test_find_release(self):
         items = [release(tag_name="v0.1.1"), release()]
@@ -89,13 +99,17 @@ class MainFlowTests(unittest.TestCase):
         self.exe = self.root / "dist" / "POS.exe"
         self.exe.parent.mkdir()
         self.exe.write_bytes(EXE_BYTES)
+        self.daily = self.root / "dist" / "日報表.exe"
+        self.daily.write_bytes(DAILY_BYTES)
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
         (self.root / f"release_note_{TAG}.md").write_text("note", encoding="utf-8")
         patcher = patch.object(pr, "exe_version", return_value="0.1.2.0")
         self.exe_version = patcher.start()
         self.addCleanup(patcher.stop)
 
     def main(self, runner):
-        pr.main(runner=runner, exe=str(self.exe), root=str(self.root), version=VERSION)
+        pr.main(runner=runner, exes={"POS.exe": str(self.exe), "DailyReport.exe": str(self.daily)},
+                root=str(self.root), version=VERSION)
 
     def test_main_happy_path(self):
         runner = FakeRunner()
@@ -110,7 +124,9 @@ class MainFlowTests(unittest.TestCase):
                 self.assertNotIn("-R", args)
                 self.assertTrue(args[2].startswith("repos/jerrygskk/POS/"))
         create = runner.calls[runner.names().index("create")]
-        self.assertTrue(os.path.isabs(create[4]))
+        # 兩個檔案在同一次建立草稿時上傳；日報表以英文檔名上傳
+        self.assertEqual([os.path.basename(p) for p in create[4:6]], ["POS.exe", "DailyReport.exe"])
+        self.assertTrue(all(os.path.isabs(p) for p in create[4:6]))
         self.assertTrue(os.path.isabs(create[create.index("--notes-file") + 1]))
 
     def test_main_draft_mismatch_does_not_publish(self):
@@ -136,6 +152,14 @@ class MainFlowTests(unittest.TestCase):
                     self.main(runner)
                 self.assertNotIn("create", runner.names())
         self.exe_version.return_value = "0.1.2.0"
+        with self.subTest("daily_version"):
+            # 只重包 POS、日報表還是舊版時也要擋
+            self.exe_version.side_effect = lambda path: "0.1.1.0" if path.endswith("日報表.exe") else "0.1.2.0"
+            runner = FakeRunner()
+            with self.assertRaises(SystemExit):
+                self.main(runner)
+            self.assertNotIn("create", runner.names())
+            self.exe_version.side_effect = None
         with self.subTest("note"):
             (self.root / f"release_note_{TAG}.md").unlink()
             runner = FakeRunner()
@@ -145,7 +169,7 @@ class MainFlowTests(unittest.TestCase):
         with self.subTest("hash"):
             runner = FakeRunner()
             with self.assertRaises(SystemExit):
-                pr.main(runner=runner, exe=str(self.root / "a#b" / "POS.exe"),
+                pr.main(runner=runner, exes={"POS.exe": str(self.root / "a#b" / "POS.exe")},
                         root=str(self.root), version=VERSION)
             self.assertNotIn("create", runner.names())
 

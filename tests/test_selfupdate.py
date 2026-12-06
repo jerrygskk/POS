@@ -67,6 +67,19 @@ class ParseReleaseTest(unittest.TestCase):
         self.assertEqual(info, {"version": "0.1.2", "sha256": HEX, "size": 1234,
                                 "url": "https://github.com/jerrygskk/POS/releases/download/v0.1.2/POS.exe"})
 
+    def test_parse_release_daily_report_asset(self):
+        # 同一個 release 放兩支程式，日報表只認自己的檔案
+        name = selfupdate.DAILY_REPORT_ASSET
+        daily = {"name": name, "state": "uploaded", "size": 99, "digest": "sha256:" + HEX,
+                 "browser_download_url": f"{selfupdate.DOWNLOAD_PREFIX}v0.1.2/{name}"}
+        data = _release()
+        data["assets"].append(daily)
+        self.assertEqual(selfupdate.parse_release(data)["size"], 1234)
+        info = selfupdate.parse_release(data, name)
+        self.assertEqual((info["size"], info["url"]), (99, daily["browser_download_url"]))
+        with self.assertRaises(ValueError):
+            selfupdate.parse_release(_release(), name)
+
     def test_parse_release_rejects(self):
         no_tag = _release()
         del no_tag["tag_name"]
