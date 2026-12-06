@@ -46,7 +46,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='日報表',
+    name='DailyReport',  # 檔名用英文：中文檔名在部分系統或工具上會出問題；視窗標題仍是「日報表」
     version=os.path.join(_ROOT, 'version_info_daily.txt'),
     icon=os.path.join(_ROOT, 'assets', 'POS.ico'),  # 與 POS 同一個圖示
     debug=False,

@@ -99,7 +99,7 @@ class MainFlowTests(unittest.TestCase):
         self.exe = self.root / "dist" / "POS.exe"
         self.exe.parent.mkdir()
         self.exe.write_bytes(EXE_BYTES)
-        self.daily = self.root / "dist" / "日報表.exe"
+        self.daily = self.root / "dist" / "DailyReport.exe"
         self.daily.write_bytes(DAILY_BYTES)
         self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
         (self.root / f"release_note_{TAG}.md").write_text("note", encoding="utf-8")
@@ -108,8 +108,7 @@ class MainFlowTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def main(self, runner):
-        pr.main(runner=runner, exes={"POS.exe": str(self.exe), "DailyReport.exe": str(self.daily)},
-                root=str(self.root), version=VERSION)
+        pr.main(runner=runner, exes=[str(self.exe), str(self.daily)], root=str(self.root), version=VERSION)
 
     def test_main_happy_path(self):
         runner = FakeRunner()
@@ -124,7 +123,7 @@ class MainFlowTests(unittest.TestCase):
                 self.assertNotIn("-R", args)
                 self.assertTrue(args[2].startswith("repos/jerrygskk/POS/"))
         create = runner.calls[runner.names().index("create")]
-        # 兩個檔案在同一次建立草稿時上傳；日報表以英文檔名上傳
+        # 兩個檔案在同一次建立草稿時上傳
         self.assertEqual([os.path.basename(p) for p in create[4:6]], ["POS.exe", "DailyReport.exe"])
         self.assertTrue(all(os.path.isabs(p) for p in create[4:6]))
         self.assertTrue(os.path.isabs(create[create.index("--notes-file") + 1]))
@@ -154,7 +153,7 @@ class MainFlowTests(unittest.TestCase):
         self.exe_version.return_value = "0.1.2.0"
         with self.subTest("daily_version"):
             # 只重包 POS、日報表還是舊版時也要擋
-            self.exe_version.side_effect = lambda path: "0.1.1.0" if path.endswith("日報表.exe") else "0.1.2.0"
+            self.exe_version.side_effect = lambda path: "0.1.1.0" if path.endswith("DailyReport.exe") else "0.1.2.0"
             runner = FakeRunner()
             with self.assertRaises(SystemExit):
                 self.main(runner)
@@ -169,7 +168,7 @@ class MainFlowTests(unittest.TestCase):
         with self.subTest("hash"):
             runner = FakeRunner()
             with self.assertRaises(SystemExit):
-                pr.main(runner=runner, exes={"POS.exe": str(self.root / "a#b" / "POS.exe")},
+                pr.main(runner=runner, exes=[str(self.root / "a#b" / "POS.exe")],
                         root=str(self.root), version=VERSION)
             self.assertNotIn("create", runner.names())
 

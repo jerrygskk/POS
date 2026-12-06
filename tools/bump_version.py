@@ -117,7 +117,7 @@ if __name__ == "__main__":
 
     write_version(new)
     gen_info(new)
-    gen_info(new, DAILY_INFO_TXT, "日報表.exe", "日報表", "手機配件店日報表")
+    gen_info(new, DAILY_INFO_TXT, "DailyReport.exe", "日報表", "手機配件店日報表")
     readme_done = update_readme(new)
     suffix = "、README 版號" if readme_done else ""
     print(f"已完成進版：v{current} → v{new}（已更新 version.py 與兩份版本資訊檔{suffix}）")

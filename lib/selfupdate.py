@@ -34,7 +34,7 @@ import truststore
 
 RELEASE_API = "https://api.github.com/repos/jerrygskk/POS/releases/latest"
 ASSET_NAME = "POS.exe"
-# 日報表在 release 上用英文檔名（GitHub 對非 ASCII 檔名的處理沒把握）；換檔時沿用店裡的檔名 日報表.exe
+# 日報表的 exe 與 release 檔名都用英文；換檔時沿用本機現有的檔名
 DAILY_REPORT_ASSET = "DailyReport.exe"
 DOWNLOAD_PREFIX = "https://github.com/jerrygskk/POS/releases/download/"
 TIMEOUT = 20

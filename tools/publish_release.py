@@ -14,7 +14,7 @@
 5. release note 必須存在（根目錄 release_note_v{版號}.md，不入庫）。
 6～8. 先建草稿、兩個檔案都上傳並核對檔名／大小／SHA-256 都對，才公開；不對就保留草稿停下。
    兩個檔案必須在公開前一起上傳：公開後就不能再補檔。
-日報表在本機叫「日報表.exe」，上傳前複製成英文檔名 DailyReport.exe（selfupdate 依此檔名找檔）。
+gh 以檔案本身的名稱當 release 檔名，所以本機檔名必須正好是 POS.exe／DailyReport.exe（selfupdate 依此找檔）。
 9. 公開後再從 releases/latest 核對一次（此時已改不回來，只能提示改發下一版）。
 
 外部指令一律用參數陣列（不經 shell 字串）。`gh release` 帶 -R；`gh api` 不支援 -R，
@@ -23,7 +23,6 @@
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 
@@ -32,9 +31,7 @@ sys.path.insert(0, ROOT)
 from lib.version import __version__  # noqa: E402
 
 REPO = "jerrygskk/POS"
-# release 上的檔名 → 本機打包產物
-EXES = {"POS.exe": os.path.join(ROOT, "dist", "POS.exe"),
-        "DailyReport.exe": os.path.join(ROOT, "dist", "日報表.exe")}
+EXES = [os.path.join(ROOT, "dist", "POS.exe"), os.path.join(ROOT, "dist", "DailyReport.exe")]
 
 
 def run(args):
@@ -99,10 +96,10 @@ def _abs_path(path):
 
 def main(runner=run, exes=None, root=ROOT, version=__version__):
     tag = f"v{version}"
-    exes = {name: _abs_path(path) for name, path in (exes or EXES).items()}
+    exes = [_abs_path(path) for path in (exes or EXES)]
     note = _abs_path(os.path.join(root, f"release_note_{tag}.md"))
 
-    for path in exes.values():
+    for path in exes:
         built = exe_version(path)
         if not same_version(built, version):
             sys.exit(f"已停止：{os.path.basename(path)} 版本為「{built or '讀不到'}」，原始碼版號為 {version}。"
@@ -129,20 +126,13 @@ def main(runner=run, exes=None, root=ROOT, version=__version__):
     if not os.path.isfile(note):
         sys.exit(f"已停止：找不到 release note：{note}")
 
-    # gh 以檔案本身的名稱當 release 檔名，本機檔名不同的先複製成 release 上的名稱
-    upload_dir = _abs_path(os.path.join(root, "dist", "upload"))
-    shutil.rmtree(upload_dir, ignore_errors=True)
-    os.makedirs(upload_dir)
-    uploads, files = [], {}
-    for name, path in exes.items():
-        target = os.path.join(upload_dir, name)
-        shutil.copyfile(path, target)
-        with open(target, "rb") as f:
+    files = {}
+    for path in exes:
+        with open(path, "rb") as f:
             data = f.read()
-        files[name] = (hashlib.sha256(data).hexdigest(), len(data))
-        uploads.append(target)
+        files[os.path.basename(path)] = (hashlib.sha256(data).hexdigest(), len(data))
 
-    _ok(runner, ["gh", "release", "create", tag, *uploads, "-R", REPO, "--draft", "--verify-tag",
+    _ok(runner, ["gh", "release", "create", tag, *exes, "-R", REPO, "--draft", "--verify-tag",
                  "--title", tag, "--notes-file", note], "建立草稿失敗")
 
     releases = json.loads(_ok(runner, ["gh", "api", f"repos/{REPO}/releases"], "無法讀取草稿"))
@@ -157,7 +147,6 @@ def main(runner=run, exes=None, root=ROOT, version=__version__):
     problems = release_problems(latest, version, files)
     if problems:
         sys.exit(f"⚠️ {tag} 已公開但核對不符，無法修改，請改發下一版：\n" + "\n".join(problems))
-    shutil.rmtree(upload_dir, ignore_errors=True)
     print(f"已發布 {tag}：" + "、".join(f"{name}（{size:,} bytes）" for name, (_, size) in files.items()))
 
 
