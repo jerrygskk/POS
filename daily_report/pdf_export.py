@@ -113,8 +113,10 @@ def _draw_day(s, row):
     s.text(W / 2 + 12, 7, f"{int(d)}", 20, bold=True, align="right")
     s.text(W / 2 + 14, 7, "日", 12, gray=True)
     s.text(0, 7, f"{int(y)} 年　{row['weekday']}", 9.5, gray=True)
-    if not row["closed"]:
+    if row["source"] == "pos" and not row["closed"]:
         s.text(W, 7, "尚未立帳", 9.5, align="right", gray=True)
+    elif row["source"] == "manual" and row["revenue"] is None:
+        s.text(W, 7, "未填營業額", 9.5, align="right", gray=True)
 
     # 第一段：營業額｜晴雨｜累計營業額｜開(收)支｜累計開支｜當日餘額
     top, h = 10, 21

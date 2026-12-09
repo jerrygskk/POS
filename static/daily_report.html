@@ -4,24 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日報表</title>
-<link rel="stylesheet" href="css/pos.css?v=388">
-<link rel="stylesheet" href="css/dialog-theme.css?v=388">
+<link rel="stylesheet" href="css/pos.css?v=391">
+<link rel="stylesheet" href="css/dialog-theme.css?v=391">
 </head>
 <body>
 <div id="daily-report" v-cloak>
   <div class="dialog-shell">
     <div class="dr-toolbar">
-      <span class="dr-db" :title="dbPath">
-        <span class="dr-label">POS 資料庫</span>
-        <b>{{ dbName || '尚未選擇' }}</b>
-        <small v-if="dbFolder">{{ dbFolder }}</small>
+      <!-- 按另一邊＝從畫面這天起改用該模式，會先跳確認框 -->
+      <span v-if="row" class="mode-switch dr-source" title="按另一邊：從畫面上這一天起切換營業額來源">
+        <span class="mode-switch-label">營業額來源</span>
+        <button type="button" class="chip-toggle" :class="{on: manual}" @click="manual || switchSource()">手填</button>
+        <button type="button" class="chip-toggle" :class="{on: !manual}" @click="manual && switchSource()">資料庫</button>
       </span>
-      <button type="button" class="dr-link" @click="chooseDb">選擇資料庫</button>
-      <span class="dr-label">日期</span>
+      <!-- 本月或現流往回推算的月份用到 POS 才顯示：只看到錯誤卻無法選資料庫會卡住 -->
+      <span v-if="needsPos" class="dr-setting" :title="dbPath">
+        <span class="dr-label">資料庫來源</span>
+        <b class="dr-setting-value" :class="{'dr-warn': !dbPath}">{{ dbName || '尚未選擇' }}</b>
+        <button type="button" class="dr-link" @click="chooseDb">{{ dbPath ? '更換' : '選擇' }}</button>
+      </span>
+      <span class="dr-setting" :title="backupDir">
+        <span class="dr-label">異地備份</span>
+        <b class="dr-setting-value" :class="{'dr-warn': !backupDir}">{{ backupName || '未設定' }}</b>
+        <button type="button" class="dr-link" @click="chooseBackupDir">{{ backupDir ? '更換' : '設定' }}</button>
+      </span>
+      <span class="dr-spacer"></span>
+      <span class="dr-label dr-date-label">日期</span>
       <button type="button" class="dr-nav" title="前一天（←）" tabindex="-1" @click="stepDay(-1)">◀</button>
       <input type="date" v-model="date" @change="changeDate">
       <button type="button" class="dr-nav" title="後一天（→）" tabindex="-1" @click="stepDay(1)">▶</button>
-      <span v-if="row" class="dr-status" :class="{open: !row.closed}">{{ row.closed ? '已立帳' : '尚未立帳' }}</span>
+      <span v-if="row" class="dr-status" :class="{open: status.open}">{{ status.text }}</span>
     </div>
 
     <div class="dialog-content">
@@ -40,8 +52,14 @@
           <div class="dr-h">開(收)支</div>
           <div class="dr-h">累計開支</div>
           <div class="dr-h">當日餘額</div>
-          <div class="dr-v">{{ money(row.revenue) }}</div>
-          <div class="dr-v">{{ money(row.cum_revenue) }}</div>
+          <div v-if="manual" class="dr-v dr-input">
+            <input v-model="form.revenue" inputmode="numeric" placeholder="營業額" @change="form.revenue = tidy(form.revenue)" :class="{'dr-bad': invalid(form.revenue, 'revenue')}">
+          </div>
+          <div v-else class="dr-v">
+            <small v-if="row.manual_revenue !== null" class="dr-unused">手填 {{ money(row.manual_revenue) }} 未採用</small>
+            {{ money(row.revenue) }}
+          </div>
+          <div class="dr-v">{{ money(view.cum_revenue) }}</div>
           <div class="dr-v">{{ money(view.expense) }}</div>
           <div class="dr-v">{{ money(view.cum_expense) }}</div>
           <div class="dr-v">{{ money(view.balance) }}</div>
@@ -91,8 +109,9 @@
           <div class="dr-h dr-emps-title">每日<br>個績</div>
           <div v-for="(mark, i) in circled" :key="i" class="dr-emp">
             <span class="dr-mark">{{ mark }}</span>
-            <b>{{ row.emp_active[i] && row.employees ? money(row.employees[i]) : '' }}</b>
-            <small>{{ row.emp_active[i] ? '累計 ' + money(row.cum_employees[i]) : '' }}</small>
+            <input v-if="manual && i < employeeCount" v-model="form.employees[i]" inputmode="numeric" @change="form.employees[i] = tidy(form.employees[i])" :class="{'dr-bad': invalid(form.employees[i], 'employee')}">
+            <b v-else>{{ view.emp_active[i] && view.employees ? money(view.employees[i]) : '' }}</b>
+            <small>{{ view.emp_active[i] ? '累計 ' + money(view.cum_employees[i]) : '' }}</small>
           </div>
         </div>
 
@@ -128,9 +147,9 @@
     </footer>
   </div>
 </div>
-<script src="js/vue.global.prod.js?v=388"></script>
-<script src="js/confirm.js?v=388"></script>
-<script src="js/app_update.js?v=388"></script>
-<script src="js/daily_report.js?v=388"></script>
+<script src="js/vue.global.prod.js?v=391"></script>
+<script src="js/confirm.js?v=391"></script>
+<script src="js/app_update.js?v=391"></script>
+<script src="js/daily_report.js?v=391"></script>
 </body>
 </html>

@@ -232,13 +232,49 @@ body { background: #ffffff; color: #1c1c1e; }
    排版:標題小字深灰、數字大字等寬靠右(上下位數對齊);灰底＝自動帶入或計算,只有底線的欄位＝手填。 */
 .dr-toolbar { flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
   padding: 10px 20px; border-bottom: 1px solid #cccccc; }
-.dr-label { color: #636366; white-space: nowrap; }
+.dr-label { color: #636366; white-space: nowrap; flex: 0 0 auto; }
+.dr-toolbar > * { flex: 0 0 auto; }
 .dr-toolbar button { white-space: nowrap; flex: 0 0 auto; }
 .dialog-shell .dr-toolbar input { width: 11em; flex: 0 0 auto; }
-.dr-db { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
-.dr-db b { font-weight: normal; }
-.dr-db small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #8e8e93; font-size: 11pt; }
-.dialog-shell button.dr-link { min-width: 0; margin-right: auto; padding: 2px 4px; border: 0; background: transparent; color: #4977b1; }
+/* 營業額來源:沿用公版二選一切換鈕,目前的模式是主色底 */
+.dr-toolbar .dr-source { margin-left: 0; }
+.dr-source .chip-toggle:not(.on) { font-weight: normal; }
+/* 設定區塊:灰底框把「標籤、目前值、按鈕」收成一組;視窗窄時只縮檔名(… 省略),
+   其他字不縮也不重疊 */
+.dr-toolbar > .dr-setting { flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  padding: 3px 4px 3px 10px; border-radius: 6px; background: #f2f2f7; white-space: nowrap; }
+.dr-setting .dr-label { font-size: 11pt; }
+.dr-setting-value { overflow: hidden; text-overflow: ellipsis; font-weight: normal; }
+/* 全部完整顯示約需 1380px;依工具列寬度逐段收掉次要的字,維持一排且不重疊。
+   用固定上限而不是讓灰框自己縮:灰框縮起來時裡面的字不會跟著縮,會疊在一起。
+   順序:檔名縮成… → 收「日期」、縮短日期欄 → 最窄才收「營業額來源」(滑鼠提示仍有說明) */
+.dr-toolbar { container-type: inline-size; }
+/* 容器查詢量的是工具列自己,間距改不到它本身,所以窄視窗的間距依視窗寬度調 */
+@media (max-width: 1040px) {
+  .dr-toolbar { gap: 6px; padding: 10px 12px; }
+}
+@container (max-width: 1380px) {
+  .dr-setting-value { max-width: 9em; }
+}
+@container (max-width: 1240px) {
+  .dr-setting-value { max-width: 5em; }
+  .dr-date-label { display: none; }
+  .dialog-shell .dr-toolbar input { width: 9em; }
+}
+@container (max-width: 1060px) {
+  .dr-setting-value { max-width: 3em; }
+  .dr-source .mode-switch-label { display: none; }
+}
+@container (max-width: 1000px) {
+  .dr-setting-value { max-width: 2em; }
+  .dialog-shell button.dr-nav { padding: 2px 6px; }
+  .dr-toolbar > .dr-setting { gap: 4px; padding-left: 8px; }
+}
+/* 「未設定」「尚未選擇」是提醒,寬度再窄也不截 */
+.dr-setting-value.dr-warn { max-width: none; }
+.dr-setting-value.dr-warn { color: #e74c3c; }
+.dialog-shell button.dr-link { min-width: 0; padding: 2px 4px; border: 0; background: transparent; color: #4977b1; }
+.dr-spacer { flex: 1 1 0; }
 .dialog-shell button.dr-link:hover { background: transparent; text-decoration: underline; }
 .dialog-shell button.dr-nav { min-width: 0; padding: 2px 10px; border: none; border-radius: 6px;
   background: #f2f2f7; color: #1c1c1e; font-size: 14pt; }
@@ -321,6 +357,11 @@ body { background: #ffffff; color: #1c1c1e; }
 .dialog-shell .dr-paper input:not([type="checkbox"]):focus { border-bottom: 2px solid #8fa8c8; outline: none; box-shadow: none; }
 .dialog-shell .dr-line input:last-child, .dialog-shell .dr-side input { text-align: right; }
 .dialog-shell .dr-side input:not([type="checkbox"]) { flex: 1; font-size: 15pt; font-weight: 600; }
+/* 手填日的營業額與個績:底線欄位＝手填,所以不用灰底 */
+.dr-v.dr-input { background: transparent; }
+.dialog-shell .dr-input input:not([type="checkbox"]), .dialog-shell .dr-emp input:not([type="checkbox"]) {
+  flex: 1; text-align: right; font-size: 15pt; font-weight: 600; }
+.dr-unused { margin-right: auto; font-size: 10pt; font-weight: normal; color: #8e8e93; }
 .dialog-shell .dr-paper input.dr-bad { border-bottom-color: #e74c3c; color: #e74c3c; }
 /* 收入用藍色：紅色已代表填錯，綠色在台灣會被讀成「跌」 */
 .dialog-shell .dr-paper input.dr-income { color: #2f6fc0; }

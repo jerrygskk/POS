@@ -6,4 +6,4 @@ if not exist "%POS_PYTHON%" (
   pause
   exit /b 2
 )
-start "" /D "%~dp0" "%POS_PYTHON%" "%~dp0main.py"
+start "" /D "%~dp0" "%POS_PYTHON%" "%~dp0daily_report\main.py"

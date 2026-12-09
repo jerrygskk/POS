@@ -1,4 +1,4 @@
-import os, glob, socket, sqlite3, datetime
+import os, glob, pathlib, socket, sqlite3, datetime
 
 KEEP = {"day": 7, "week": 4, "month": 12}
 UPGRADE_KEEP = 5
@@ -95,6 +95,23 @@ def _run_gfs(db_path, bdir, prefix):
         files = sorted(glob.glob(pattern))
         for old in files[:-KEEP[kind]]:
             os.remove(old)
+
+
+def backup_now(db_path, bdir, prefix):
+    """把目前的資料寫成今天的日備份(同名舊檔會被取代),寫完檢查檔案沒壞;失敗丟例外。
+    不能靠 _run_gfs:今天已備過它會直接略過,一份都沒寫卻像是成功。"""
+    bdir = os.fspath(bdir)
+    dest = os.path.join(bdir, f"{prefix}_day_{datetime.date.today():%Y%m%d}.db")
+    _snapshot(db_path, dest)  # 先寫暫存檔再取代,寫一半失敗時舊備份還在
+    conn = sqlite3.connect(f"{pathlib.Path(dest).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise sqlite3.DatabaseError("備份檔檢查失敗")
+    finally:
+        conn.close()
+    for old in sorted(glob.glob(os.path.join(bdir, f"{prefix}_day_*.db")))[:-KEEP["day"]]:
+        os.remove(old)
+    return dest
 
 
 def run_auto_backup(db_path, backup_dir=None, on_error=None, extra_dir=None, prefix="pos"):

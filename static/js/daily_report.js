@@ -1,5 +1,5 @@
 // 日報表(獨立程式 daily_report/main.py 的畫面)。
-// 營業額與個績唯讀、取自 POS 已立帳的資料;其餘手填,按「儲存」才寫入。
+// 營業額與個績依當天的模式:手填日在畫面填寫,POS 日唯讀、取自 POS 已立帳的資料;其餘手填,按「儲存」才寫入。
 // 明細列數上限照老闆的 Excel 每日頁,PDF 格子也依此配置;畫面先給 4 列,按「＋」逐列加到上限。
 // 當日貨款分左右兩欄，8 筆＝畫面上 4 列
 const SHOWN = { goods: 8, owed: 4, note: 4, expense: 4 };
@@ -11,6 +11,8 @@ const LISTS = [
 ];
 const TITLES = { goods: "當日貨款", owed: "尚欠貨款", note: "備註", expense: "開(收)支明細" };
 const CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩";
+const EMPLOYEES = 6;
+const SOURCE_NAMES = { manual: "手填", pos: "資料庫" };
 
 function bridge() {
   if (window.pywebview && window.pywebview.api) return Promise.resolve(window.pywebview.api);
@@ -30,8 +32,9 @@ function money(value) {
 }
 
 // 比較有無修改時略過空白列:只是按「＋」多出的空列不算修改
+// 營業額與個績也要算進去,否則只改這幾格時切日期、關視窗、切模式都不會提醒存檔
 function snapshot(form) {
-  const data = { weather: form.weather };
+  const data = { weather: form.weather, revenue: form.revenue.trim(), employees: form.employees.map(v => v.trim()) };
   for (const kind in LIMITS) data[kind] = form[kind].filter(line => line.text.trim() || String(line.amount).trim());
   return JSON.stringify(data);
 }
@@ -47,7 +50,7 @@ function parseAmount(text) {
 }
 
 function blankForm() {
-  const form = { weather: "" };
+  const form = { weather: "", revenue: "", employees: Array(EMPLOYEES).fill("") };
   for (const kind in LIMITS) form[kind] = Array.from({ length: SHOWN[kind] }, () => ({ text: "", amount: "" }));
   return form;
 }
@@ -55,6 +58,9 @@ function blankForm() {
 function formFrom(entry) {
   const form = blankForm();
   form.weather = entry.weather;
+  const text = value => value === null ? "" : money(value);
+  form.revenue = text(entry.revenue);
+  form.employees = entry.employees.map(text);
   for (const kind in LIMITS)
     entry[kind].forEach((line, i) => {
       form[kind][i] = { text: line.text, amount: line.amount === null ? "" : money(line.amount) };
@@ -67,6 +73,7 @@ window.DailyReportApp = {
     return {
       lists: LISTS, circled: CIRCLED,
       date: "", shownDate: "", dbPath: "", posError: "", error: "",
+      needsPos: false, nextChange: null, backupDir: "", employeeCount: EMPLOYEES,
       row: null, form: blankForm(), saved: "", busy: false,
     };
   },
@@ -94,9 +101,8 @@ window.DailyReportApp = {
     PosAppUpdate.run(this.updateDeps());
   },
   computed: {
-    // 只顯示檔名與所在資料夾名稱:完整路徑太長,放在滑鼠提示
+    // 只顯示檔名:完整路徑太長,放在滑鼠提示
     dbName() { return this.dbPath.split(/[\\/]/).pop(); },
-    dbFolder() { return this.dbPath.split(/[\\/]/).slice(-2, -1)[0] || ""; },
     month() { return this.row ? Number(this.row.date.slice(5, 7)) : ""; },
     day() { return this.row ? Number(this.row.date.slice(8, 10)) : ""; },
     dirty() { return this.row !== null && snapshot(this.form) !== this.saved; },
@@ -107,18 +113,39 @@ window.DailyReportApp = {
       }, 0);
       return { goods: sum("goods"), note: sum("note"), expense: sum("expense") };
     },
-    // 以後端算好的本日數字為底,換成畫面上尚未儲存的明細合計
+    manual() { return !!this.row && this.row.source === "manual"; },
+    otherSourceName() { return this.row ? SOURCE_NAMES[this.manual ? "pos" : "manual"] : ""; },
+    backupName() { return this.backupDir.split(/[\\/]/).filter(Boolean).pop() || this.backupDir; },
+    status() {
+      if (!this.row) return { text: "", open: false };
+      if (!this.manual) return { text: this.row.closed ? "POS 已立帳" : "POS 尚未立帳", open: !this.row.closed };
+      return this.view.revenue === null ? { text: "未填營業額", open: true } : { text: "手填", open: false };
+    },
+    // 以後端算好的本日數字為底,換成畫面上尚未儲存的明細合計;手填日的營業額與個績也換成畫面上的值
     view() {
       const r = this.row;
       if (!r) return {};
       const { goods, note, expense } = this.sums;
-      const balance = r.revenue === null ? null : r.revenue - expense;
+      let revenue = r.revenue, employees = r.employees;
+      if (this.manual) {
+        // 規則同後端 calc:營業額沒填就留空(狀態才會提示「未填營業額」);有填任一格時,沒填的個績當 0
+        const value = text => { const v = parseAmount(text); return Number.isNaN(v) ? null : v; };
+        const rev = value(this.form.revenue), emps = this.form.employees.map(value);
+        const filled = rev !== null || emps.some(v => v !== null);
+        revenue = rev;
+        employees = filled ? emps.map(v => v ?? 0) : null;
+      }
+      const balance = revenue === null ? null : revenue - expense;
+      const cumEmployees = r.cum_employees.map((n, i) => n - (r.employees ? r.employees[i] : 0) + (employees ? employees[i] : 0));
       return {
-        expense, note, goods, balance,
+        revenue, employees, expense, note, goods, balance,
+        cum_revenue: r.cum_revenue - (r.revenue ?? 0) + (revenue ?? 0),
+        cum_employees: cumEmployees,
+        emp_active: cumEmployees.map(n => n > 0),
         // 累計現流是前一天的尚餘現流，不受今天的修改影響。
         // 開始用日報表以前的日子後端給 null（留白）；有修改時預覽存檔後從 0 起算的結果
         remain: r.cum_cash === null && !this.dirty ? null
-          : (r.cum_cash ?? 0) + (r.revenue ?? 0) - expense - goods - note,
+          : (r.cum_cash ?? 0) + (revenue ?? 0) - expense - goods - note,
         cum_expense: r.cum_expense - r.expense + expense,
         goods_total: r.cum_goods + goods,
       };
@@ -178,6 +205,9 @@ window.DailyReportApp = {
       this.row = data.row;
       this.posError = data.pos_error;
       this.dbPath = data.db_path;
+      this.needsPos = data.needs_pos;
+      this.nextChange = data.next_change;
+      this.backupDir = data.backup_dir;
       this.form = formFrom(data.row.entry);
       this.saved = snapshot(this.form);
       this.shownDate = data.row.date;
@@ -219,7 +249,16 @@ window.DailyReportApp = {
       }
     },
     payload() {
-      const data = { weather: this.form.weather };
+      const data = { weather: this.form.weather, revenue: null, employees: Array(EMPLOYEES).fill(null) };
+      // POS 日後端不採用手填數字,不送也不檢查
+      if (this.manual) {
+        if (this.invalid(this.form.revenue, "revenue")) throw new Error("營業額不正確");
+        data.revenue = parseAmount(this.form.revenue);
+        data.employees = this.form.employees.map((text, i) => {
+          if (this.invalid(text, "employee")) throw new Error(`第 ${i + 1} 位個績不正確`);
+          return parseAmount(text);
+        });
+      }
       for (const [kind, title] of Object.entries(TITLES)) {
         data[kind] = this.form[kind].map((line, i) => {
           const amount = parseAmount(line.amount);
@@ -239,6 +278,51 @@ window.DailyReportApp = {
       } catch (error) {
         this.error = error.message;
         return false;
+      } finally {
+        this.busy = false;
+      }
+    },
+    async switchSource() {
+      if (this.busy) return;
+      this.error = "";
+      if (this.dirty) {
+        await PosConfirm.notify("目前的修改尚未儲存，請先儲存再切換。");
+        return;
+      }
+      const md = text => { const [, m, d] = text.split("-").map(Number); return `${m}/${d}`; };
+      const shift = (text, days) => {
+        const [y, m, d] = text.split("-").map(Number);
+        const t = new Date(y, m - 1, d + days);
+        return `${t.getFullYear()}-${t.getMonth() + 1}-${t.getDate()}`;
+      };
+      const from = this.shownDate, target = this.otherSourceName;
+      const range = this.nextChange
+        ? `${md(from)} 至 ${md(shift(this.nextChange, -1))} 改用${target}，${md(this.nextChange)} 起照原本設定。`
+        : `從 ${md(from)} 起改用${target}。${md(shift(from, -1))} 以前的日子不受影響。`;
+      const ok = await PosConfirm.ask(`${range}\n生效日以後的累計營業額、個績與現流會重新計算。`,
+        { title: "切換營業額來源", confirmText: "切換" });
+      if (!ok) return;
+      this.busy = true;
+      try {
+        this.apply(await call("switch_source", from));
+      } catch (error) {
+        this.error = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+    async chooseBackupDir() {
+      if (this.busy) return;
+      this.error = "";
+      this.busy = true;
+      try {
+        const result = await call("choose_backup_dir");
+        if (!result.cancelled) {
+          this.backupDir = result.path;
+          await PosConfirm.notify("已設定異地備份資料夾，並完成一次備份。");
+        }
+      } catch (error) {
+        this.error = error.message;
       } finally {
         this.busy = false;
       }

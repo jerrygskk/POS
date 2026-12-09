@@ -9,22 +9,6 @@ class PosReadError(Exception):
     pass
 
 
-def read_backup_dir(db_path):
-    """POS 設定頁填的異地備份資料夾；沒設定、讀不到都回空字串（不擋日報表開啟）。"""
-    path = Path(db_path)
-    if not path.is_file():
-        return ""
-    try:
-        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=3)
-        try:
-            row = conn.execute("SELECT value FROM Setting WHERE key='backup_extra_dir'").fetchone()
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return ""
-    return row[0] if row and row[0] else ""
-
-
 def read_month(db_path, year, month):
     """回傳 {日期字串: {"closed", "revenue", "employees"}}，只含已立帳的日子。
 
