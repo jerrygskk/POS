@@ -35,16 +35,21 @@ def set_variant_models(conn, variant_id, model_ids):
         raise ValidationError("型號不存在") from exc
 
 
-def models_by_variant(conn, ids):
+def _model_links_by_variant(conn, ids):
     out = {}
     if not ids: return out
     qs = in_clause(ids)
     for r in conn.execute(
-            "SELECT vm.variant_id,COALESCE(NULLIF(m.alias,''),m.name) name "
+            "SELECT vm.variant_id,m.model_id,COALESCE(NULLIF(m.alias,''),m.name) name "
             "FROM VariantModel vm JOIN PhoneModel m ON vm.model_id=m.model_id "
             f"WHERE vm.variant_id IN ({qs}) ORDER BY m.sort,m.model_id", ids):
-        out.setdefault(r["variant_id"], []).append(r["name"])
+        out.setdefault(r["variant_id"], []).append((r["model_id"], r["name"]))
     return out
+
+
+def models_by_variant(conn, ids):
+    return {vid: [name for _, name in links]
+            for vid, links in _model_links_by_variant(conn, ids).items()}
 
 
 def display_models_by_variant(conn, ids):
@@ -434,7 +439,7 @@ def catalog(conn, include_inactive=False, category_id=None, brand_id=None, model
     if model_id is not None:
         allowed={r[0] for r in conn.execute("SELECT variant_id FROM VariantModel WHERE model_id=?",(model_id,))}
         rows=[r for r in rows if r["variant_id"] in allowed]
-    ids=[r["variant_id"] for r in rows]; attrs=attrs_by_variant(conn,ids);disp=display_attrs(conn,ids);models=models_by_variant(conn,ids);sorts=variant_sort_keys(conn,ids);stocks=stock_map(conn,ids);issues=variant_issues(conn,ids)
+    ids=[r["variant_id"] for r in rows]; attrs=attrs_by_variant(conn,ids);disp=display_attrs(conn,ids);models=_model_links_by_variant(conn,ids);sorts=variant_sort_keys(conn,ids);stocks=stock_map(conn,ids);issues=variant_issues(conn,ids)
     if pending:
         rows=[r for r in rows if issues.get(r["variant_id"])]
     barcode_ids=[r["variant_id"] for r in rows]
@@ -462,7 +467,7 @@ def catalog(conn, include_inactive=False, category_id=None, brand_id=None, model
     for p in products:
         vs=[]
         for r in sorted(by.get(p["product_id"],[]),key=lambda x:(sorts[x["variant_id"]],x["variant_id"])):
-            vid=r["variant_id"];vs.append({"variant_id":vid,"attributes":attrs.get(vid,{}),"attr_display":disp.get(vid,""),"price":r["price"],"stock":stocks.get(vid,0),"active":bool(r["active"]),"models":models.get(vid,[]),"barcodes":bars.get(vid,[]),"issues":issues.get(vid,[])})
+            vid=r["variant_id"];vs.append({"variant_id":vid,"attributes":attrs.get(vid,{}),"attr_display":disp.get(vid,""),"price":r["price"],"stock":stocks.get(vid,0),"active":bool(r["active"]),"models":[name for _,name in models.get(vid,[])],"model_ids":[mid for mid,_ in models.get(vid,[])],"barcodes":bars.get(vid,[]),"issues":issues.get(vid,[])})
         if (model_id is not None or pending) and not vs:continue
         out.append({"product_id":p["product_id"],"name":p["name"],"category_id":p["category_id"],"category_name":p["category_name"],"brand_id":p["brand_id"],"brand_name":p["brand_name"],"note":p["note"],"active":bool(p["active"]),"variants":vs})
     return out

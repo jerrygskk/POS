@@ -382,9 +382,16 @@ class ProductService:
                     "WHERE variant_id=?) AND variant_id<>?", (vid, vid)):
                 if product_data.variant_signature(conn, other["variant_id"], feature_id) == after:
                     raise ConflictError("同商品已有相同規格的款式，無法儲存")
-        if had_issues:
+        related = self.repo.all(
+            "SELECT DISTINCT variant_id FROM VariantIssue WHERE issue_type='duplicate_signature' "
+            "AND related_variant_id=? AND variant_id<>?", (vid, vid)) if after != before else []
+        if had_issues or related:
             from lib.variant_issue_service import VariantIssueService
-            state = VariantIssueService(self.repo.connection).revalidate(vid)
+            issues = VariantIssueService(conn)
+            for other in related:
+                issues.revalidate(other["variant_id"])
+        if had_issues:
+            state = issues.revalidate(vid)
             # 待處理筆改由完整驗證把關啟用:仍有問題不得啟用(繞過雙擊/行內編輯亦擋)
             if activating and state["issues"]:
                 raise ValidationError("子產品仍有待處理問題，無法啟用", details=state["issues"])

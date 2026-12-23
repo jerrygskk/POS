@@ -925,7 +925,7 @@ done();
         self.assertNotIn("cell-diff", html)
         self.assertNotIn("diffFields", html)
         self.assertIn(
-            "fieldOptionInactive(f,value) ? '（停用，將重新啟用）' : ''",
+            "fieldOptionInactive(f,value) ? '（已停用）' : ''",
             html,
         )
         self.assertNotIn("openEdit", html)

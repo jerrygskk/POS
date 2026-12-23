@@ -9,7 +9,7 @@ C 規則重複判定(批內互查＋對 DB)→ 建新選項(等於停用選項�
 from lib.application_errors import NotFoundError, ValidationError
 from lib.db import next_sort
 from lib.normalize import normalize_display, normalize_key
-from lib.product_data import FEATURE_FIELD_KEY, check_variant_attributes, variant_signature
+from lib.product_data import FEATURE_FIELD_KEY, check_variant_attributes, find_option, variant_signature
 from lib.product_rules import has_store_barcode_prefix, next_store_barcode, ensure_store_codes_for_shared
 
 
@@ -62,19 +62,13 @@ class VariantBatchService:
                 return row["field_id"]
         return None
 
-    def _options_of(self, field_id):
-        """欄位選項快照(供 normalize_key 比對重用/新建)。"""
-        return self.conn.execute(
-            "SELECT option_id, value, active FROM AttributeOption WHERE field_id=?",
-            (field_id,)).fetchall()
-
     # ---- 選項解析(沿用既有 / 新建;停用同名回傳 None 由呼叫端列錯) ----
 
     def _resolve_option(self, field_id, value, created, dry=False):
         key = normalize_key(value)
-        for o in self._options_of(field_id):
-            if normalize_key(o["value"]) == key:
-                return o["option_id"] if o["active"] else None
+        option = find_option(self.conn, field_id, value)
+        if option is not None:
+            return option["option_id"] if option["active"] else None
         if dry:
             return ("new", key)
         sort = next_sort(self.conn, "AttributeOption", "field_id=?", (field_id,))
@@ -121,19 +115,31 @@ class VariantBatchService:
                     sig.add((fid, "t", text))
                 continue
             values = raw if isinstance(raw, (list, tuple)) else [raw]
-            values = [normalize_display(str(v)) for v in values if str(v).strip()]
+            # 既有值要先以原字串比對，才不會誤掛舊資料中的全形或空白別名。
+            values = [str(v) for v in values if str(v).strip()]
             values = list(dict.fromkeys(values))
             if not values:
                 continue
             if ftype == "select" and len(values) != 1:
-                fail_hard("select_multi_value", f"規格欄「{name}」僅能選一個值", fid)
-                continue
+                # 輸入的不同寫法若對到同一值仍算單選；舊資料若精確對到不同 ID 則不能合併。
+                identities = set()
+                for value in values:
+                    option = find_option(self.conn, fid, value)
+                    identities.add(option["option_id"] if option else ("new", normalize_key(value)))
+                if len(identities) != 1:
+                    fail_hard("select_multi_value", f"規格欄「{name}」僅能選一個值", fid)
+                    continue
+                values = values[:1]
             provided.add(fid)
+            seen_options = set()
             for v in values:
                 oid = self._resolve_option(fid, v, created, dry=dry)
                 if oid is None:
                     fail_hard("option_inactive", f"選項「{v}」已停用", fid)
                     continue
+                if oid in seen_options:
+                    continue
+                seen_options.add(oid)
                 attrs_out.append((fid, "option", oid))
                 if not is_feature:
                     sig.add((fid, "o", oid))

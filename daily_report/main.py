@@ -179,31 +179,32 @@ class Bridge:
     def export_day(self, date):
         def run():
             day = _parse_date(date)
-            rows = self._month(day)[0]
+            rows, pos_error, _ = self._month(day)
             top, bottom = pdf_export.pair_of(rows, day.day)
             name = top["date"] + (f"至{bottom['date'][-2:]}" if bottom else "")
             return self._save_pdf(f"日報表_{name}.pdf",
-                                  lambda path: pdf_export.day_pages_pdf(path, [(top, bottom)]))
+                                  lambda path: pdf_export.day_pages_pdf(path, [(top, bottom)], bool(pos_error)))
         return self._respond(run)
 
     def export_days(self, date):
         def run():
             day = _parse_date(date)
-            rows = self._month(day)[0]
+            rows, pos_error, _ = self._month(day)
             # 整月只印有資料的日子所在的那幾面，月底還沒到的日子不印空白頁
             pairs = [pdf_export.pair_of(rows, d) for d in range(1, len(rows) + 1, 2)]
             pairs = [p for p in pairs if p[0]["has_data"] or (p[1] and p[1]["has_data"])]
             if not pairs:
                 raise StoreError("本月還沒有任何資料可以匯出")
-            return self._save_pdf(f"日報表_{day:%Y-%m}.pdf", lambda path: pdf_export.day_pages_pdf(path, pairs))
+            return self._save_pdf(f"日報表_{day:%Y-%m}.pdf",
+                                  lambda path: pdf_export.day_pages_pdf(path, pairs, bool(pos_error)))
         return self._respond(run)
 
     def export_month(self, date):
         def run():
             day = _parse_date(date)
-            rows = self._month(day)[0]
+            rows, pos_error, _ = self._month(day)
             return self._save_pdf(f"月總表_{day:%Y-%m}.pdf",
-                                  lambda path: pdf_export.month_pdf(path, day.year, day.month, rows))
+                                  lambda path: pdf_export.month_pdf(path, day.year, day.month, rows, bool(pos_error)))
         return self._respond(run)
 
     def update(self, step):

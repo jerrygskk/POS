@@ -3,7 +3,10 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import subprocess
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from tests.base import fresh_db
 
@@ -353,6 +356,23 @@ class ManualEntryTest(unittest.TestCase):
         self.assertTrue(needs_pos)
         self.assertEqual(rows[2]["source"], "manual")
 
+    def test_all_pdf_exports_warn_but_remain_available_after_historical_pos_read_error(self):
+        self.store.switch_source("2026-11-01")
+        self.store.save_day("2026-11-05", {"note": lines(-500)})
+        self.store.switch_source("2026-12-01")
+        self.store.save_day("2026-12-01", {"revenue": 1000})
+        for method, renderer in (("export_day", "day_pages_pdf"), ("export_days", "day_pages_pdf"),
+                                 ("export_month", "month_pdf")):
+            with self.subTest(method=method), patch.object(pdf_export, renderer, wraps=getattr(pdf_export, renderer)) as pdf:
+                path = os.path.join(self.tmp, method + ".pdf")
+                self.bridge._window = Mock()
+                self.bridge._window.create_file_dialog.return_value = [path]
+                result = getattr(self.bridge, method)("2026-12-01")
+                self.assertTrue(result["ok"], result)
+                self.assertIs(pdf.call_args.args[-1], True)
+                with open(path, "rb") as f:
+                    self.assertEqual(f.read(5), b"%PDF-")
+
     def test_empty_day_entry_has_manual_fields(self):
         # 畫面依 entry 的營業額與個績建表單，沒資料的日子也要帶這兩項
         entry = self.bridge.load("2026-12-20")["data"]["row"]["entry"]
@@ -523,6 +543,57 @@ class PdfTest(unittest.TestCase):
         for path in (day, month):
             with open(path, "rb") as f:
                 self.assertTrue(f.read(5) == b"%PDF-")
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js is required")
+class DailyReportBusyUiTest(unittest.TestCase):
+    def test_inflight_load_and_save_hold_edit_lock_and_failed_save_keeps_form(self):
+        static = Path(__file__).resolve().parents[1] / "static"
+        html = (static / "daily_report.html").read_text(encoding="utf-8")
+        self.assertIn('class="dr-toolbar" :inert="busy ? true : null"', html)
+        self.assertIn('class="dr-paper" :inert="busy ? true : null"', html)
+        script = r"""
+const fs = require("fs"), vm = require("vm"), assert = require("node:assert/strict");
+let resolve, calls = 0;
+const deferred = () => { calls++; return new Promise(done => { resolve = done; }); };
+const bridge = { load: deferred, save: deferred, choose_db: deferred };
+const window = { pywebview: { api: bridge } };
+const context = { window, Vue: { createApp: () => ({ mount() {} }) } };
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), context);
+const app = window.DailyReportApp;
+const s = app.data();
+for (const [key, method] of Object.entries(app.methods)) s[key] = method.bind(s);
+s.form.weather = "晴";
+s.apply = () => { s.form.weather = "雨"; };
+(async () => {
+  const loading = s.load("2026-01-01");
+  assert.equal(s.busy, true);
+  await s.changeDate();
+  assert.equal(await s.save(), false);
+  assert.equal(calls, 1);
+  resolve({ok:true});
+  await loading;
+  assert.equal(s.busy, false);
+  assert.equal(s.form.weather, "雨");
+  s.form.weather = "晴";
+  const saving = s.save();
+  assert.equal(s.busy, true);
+  await Promise.resolve();
+  resolve({ok:false, error:"disk error"});
+  assert.equal(await saving, false);
+  assert.equal(s.busy, false);
+  assert.equal(s.form.weather, "晴");
+  const choosing = s.chooseDb();
+  assert.equal(s.busy, true);
+  await Promise.resolve();
+  resolve({ok:true, data:{cancelled:true}});
+  await choosing;
+  assert.equal(s.busy, false);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        result = subprocess.run(["node", "-e", script, str(static / "js" / "daily_report.js")],
+                                capture_output=True, text=True, encoding="utf-8", timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class PairTest(unittest.TestCase):

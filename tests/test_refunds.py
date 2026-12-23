@@ -125,6 +125,82 @@ class RefundTest(FacadeTestCase):
         self.assertEqual([(i["returnable_qty"], i["refund_limit"]) for i in lines], [(1, 99), (1, 100)])
         self.assert_application_error("conflict", "returns.scan", {"return_id": r2, "variant_id": self.vid, "qty": 1})
 
+    def test_sale_line_with_repair_reserves_value_but_does_not_refund_it(self):
+        sale = self.sale()
+        repair = self.create("repair")
+        self.invoke("returns.load_sale", {"return_id": repair, "sale_id": sale})
+        line_id = self.invoke("returns.detail", {"return_id": repair})["sale_lines"][0]["item_id"]
+        self.invoke("returns.pick", {"return_id": repair, "sale_item_id": line_id, "qty": 1})
+        self.invoke("returns.close", {"return_id": repair})
+        self.approve(repair)
+        rid = self.create()
+        self.invoke("returns.load_sale", {"return_id": rid, "sale_id": sale})
+        lines = self.invoke("returns.detail", {"return_id": rid})["sale_lines"]
+        self.assertEqual([(line["returnable_qty"], line["refund_limit"]) for line in lines],
+                         [(1, 100), (1, 100)])
+        self.invoke("returns.pick", {"return_id": rid, "sale_item_id": line_id, "qty": 1})
+        item = self.invoke("returns.detail", {"return_id": rid})["items"][0]
+        self.assertEqual(item["refund_request"], 100)
+        self.assert_application_error("conflict", "returns.set_refund",
+                                      {"return_id": rid, "item_id": item["id"], "amount": 101})
+        self.invoke("returns.close", {"return_id": rid})
+        self.approve(rid)
+        self.assertEqual(self.invoke("returns.detail", {"return_id": rid})["refund_amount"], 100)
+
+    def test_repair_shares_round_once_and_cancellation_restores_value(self):
+        sale = self.invoke("sales.checkout", {"payment_id": PAY["轉帳"], "employee": 1,
+            "order_discount": 1, "paid": 299, "items": [{"variant_id": self.vid, "qty": 3, "unit_price": 100}]})["sale_id"]
+
+        def open_line(kind):
+            rid = self.create(kind)
+            self.invoke("returns.load_sale", {"return_id": rid, "sale_id": sale})
+            return rid, self.invoke("returns.detail", {"return_id": rid})["sale_lines"][0]
+
+        repairs = []
+        for _ in range(2):
+            rid, line = open_line("repair")
+            self.invoke("returns.pick", {"return_id": rid, "sale_item_id": line["item_id"], "qty": 1})
+            self.invoke("returns.close", {"return_id": rid})
+            repairs.append(rid)
+        _, line = open_line("normal")
+        self.assertEqual((line["returnable_qty"], line["refund_limit"]), (1, 100))
+        # 299 元分攤兩個返修件為 199，而不是逐件取整成 198。作廢其中一張後只保留 99。
+        self.invoke("returns.cancel", {"return_id": repairs[0], "employee": 1})
+        _, line = open_line("normal")
+        self.assertEqual((line["returnable_qty"], line["refund_limit"]), (2, 200))
+
+    def test_pending_refund_can_be_approved_after_other_unit_sent_for_repair(self):
+        sale = self.sale()
+        normal = self.create()
+        self.invoke("returns.load_sale", {"return_id": normal, "sale_id": sale})
+        line_id = self.invoke("returns.detail", {"return_id": normal})["sale_lines"][0]["item_id"]
+        self.invoke("returns.pick", {"return_id": normal, "sale_item_id": line_id, "qty": 1})
+        self.invoke("returns.close", {"return_id": normal})
+        self.assertEqual(self.invoke("returns.detail", {"return_id": normal})["items"][0]["refund_approved"], 100)
+        repair = self.create("repair")
+        self.invoke("returns.load_sale", {"return_id": repair, "sale_id": sale})
+        self.invoke("returns.pick", {"return_id": repair, "sale_item_id": line_id, "qty": 1})
+        self.invoke("returns.close", {"return_id": repair})
+        self.approve(repair)
+        self.approve(normal)
+        self.assertEqual(self.invoke("returns.detail", {"return_id": normal})["refund_amount"], 100)
+
+    def test_cancelling_only_repair_restores_full_original_refund_limit(self):
+        sale = self.invoke("sales.checkout", {"payment_id": PAY["轉帳"], "employee": 1,
+            "paid": 200, "items": [{"variant_id": self.vid, "qty": 2, "unit_price": 100}]})["sale_id"]
+        repair = self.create("repair")
+        self.invoke("returns.load_sale", {"return_id": repair, "sale_id": sale})
+        line_id = self.invoke("returns.detail", {"return_id": repair})["sale_lines"][0]["item_id"]
+        self.invoke("returns.pick", {"return_id": repair, "sale_item_id": line_id, "qty": 1})
+        self.invoke("returns.close", {"return_id": repair})
+        normal = self.create()
+        self.invoke("returns.load_sale", {"return_id": normal, "sale_id": sale})
+        before = self.invoke("returns.detail", {"return_id": normal})["sale_lines"][0]
+        self.assertEqual((before["returnable_qty"], before["refund_limit"]), (1, 100))
+        self.invoke("returns.cancel", {"return_id": repair, "employee": 1})
+        after = self.invoke("returns.detail", {"return_id": normal})["sale_lines"][0]
+        self.assertEqual((after["returnable_qty"], after["refund_limit"]), (2, 200))
+
     def test_repair_has_no_money_and_employee_cannot_review(self):
         rid = self.create("repair")
         item = self.scan(rid, None)

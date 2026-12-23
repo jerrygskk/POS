@@ -16,7 +16,7 @@ window.PosComponents = window.PosComponents || {};
 //  1. 前排(chip)取服務層標記 lead 的值:該廠牌 → 該產品 → 都沒有才退回種類
 //     使用次數前 8。chip 上的數字對應目前採用的那一種範圍。
 //  2. 選過的值移出候選,顯示在最上排、可按 ✕ 移除。
-//  3. 停用中的選項仍會出現在搜尋結果,選了就標「將重新啟用」——不是隱藏,
+//  3. 停用中的選項仍會出現在搜尋結果,選了就標「已停用」——不是隱藏,
 //     店員找不到舊值只會自己再打一個同名的新選項。
 //  4. 搜尋框打不存在的值時才出現「新增「○○」」;完全相符就不提示。
 //  5. 適用型號會過濾候選(限定型號的特別色只在對應型號出現)。
@@ -131,7 +131,7 @@ window.PosComponents["opt-picker"] = {
     <div class="chip-wrap tag-picked">
       <span v-for="val in selected" :key="val" class="chip on tag-chip">
         {{ val }}
-        <span v-if="isDisabledVal(val)" class="tag-reactivate">(將重新啟用)</span>
+        <span v-if="isDisabledVal(val)" class="tag-reactivate">(已停用)</span>
         <button type="button" class="tag-x" @click="remove(val)">✕</button>
       </span>
       <span v-if="!selected.length" class="tag-empty">尚未選擇</span>
@@ -158,7 +158,7 @@ window.PosComponents["opt-picker"] = {
       <button type="button" v-for="o in matches" :key="o.option_id" class="chip"
               :class="{ inactive: !o.active, on: isSelectedVal(o.value) }"
               @click="pickMatch(o)">
-        {{ o.value }}<span v-if="!o.active" class="tag-reactivate">(停用，將重新啟用)</span>
+        {{ o.value }}<span v-if="!o.active" class="tag-reactivate">(已停用)</span>
       </button>
       <span v-if="!matches.length" class="tag-empty">{{ query.trim() ? '查無相符的值' : '' }}</span>
     </div>

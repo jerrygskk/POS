@@ -58,7 +58,7 @@ class TestAttributes(FacadeTestCase):
         oid = self._opt(fid, "亮面")
         self.invoke("options.update", {"id": oid, "fields": {"active": 0}})
 
-        self.invoke("options.create", {"field_id": fid, "value": "亮面", "reactivate": True})
+        self.invoke("options.create", {"field_id": fid, "value": " 亮面　", "reactivate": True})
         opts = self.invoke("options.list", {"field_id": fid, "all": 1})
         matches = [o for o in opts if o["value"] == "亮面"]
         self.assertEqual(len(matches), 1)

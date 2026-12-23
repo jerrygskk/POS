@@ -11,6 +11,7 @@ from reportlab.lib.styles import ParagraphStyle
 
 FONT, BOLD = "MSJH", "MSJH-Bold"
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
+POS_WARNING = "部分 POS 資料讀取失敗，缺漏數字以 0 計算。"
 # 單日版面以 A4 橫式座標設計；A4 橫式縮成 1/√2 剛好是 A4 直式的上下半張(紙本的 A5 橫式)
 PAGE_W, PAGE_H = landscape(A4)
 HALF_SCALE = 1 / math.sqrt(2)
@@ -104,7 +105,7 @@ def shown(items):
     return max(4, len(items))
 
 
-def _draw_day(s, row):
+def _draw_day(s, row, pos_warning=False):
     W = (PAGE_W - 2 * MARGIN) / mm
     entry = row["entry"]
     y, m, d = row["date"].split("-")
@@ -113,7 +114,9 @@ def _draw_day(s, row):
     s.text(W / 2 + 12, 7, f"{int(d)}", 20, bold=True, align="right")
     s.text(W / 2 + 14, 7, "日", 12, gray=True)
     s.text(0, 7, f"{int(y)} 年　{row['weekday']}", 9.5, gray=True)
-    if row["source"] == "pos" and not row["closed"]:
+    if pos_warning:
+        s.text(W, 7, POS_WARNING, 10, bold=True, align="right", max_w=W / 2 - 25)
+    elif row["source"] == "pos" and not row["closed"]:
         s.text(W, 7, "尚未立帳", 9.5, align="right", gray=True)
     elif row["source"] == "manual" and row["revenue"] is None:
         s.text(W, 7, "未填營業額", 9.5, align="right", gray=True)
@@ -219,7 +222,7 @@ def pair_of(rows, day):
     return rows[first - 1], rows[first] if first < len(rows) else None
 
 
-def day_pages_pdf(path, pairs):
+def day_pages_pdf(path, pairs, pos_warning=False):
     """pairs：[(上半天, 下半天或 None), …]，每組一面。"""
     _fonts()
     c = canvas.Canvas(str(path), pagesize=A4)
@@ -231,7 +234,7 @@ def day_pages_pdf(path, pairs):
             c.saveState()
             c.translate(0, base)
             c.scale(HALF_SCALE, HALF_SCALE)
-            _draw_day(_Sheet(c), row)
+            _draw_day(_Sheet(c), row, pos_warning)
             c.restoreState()
         # 中間一條淺灰虛線，裁成兩張 A5 時對齊用
         c.setStrokeColor(colors.HexColor("#c7c7cc"))
@@ -244,7 +247,7 @@ def day_pages_pdf(path, pairs):
     c.save()
 
 
-def month_pdf(path, year, month, rows):
+def month_pdf(path, year, month, rows, pos_warning=False):
     _fonts()
     cell = ParagraphStyle("cell", fontName=FONT, fontSize=7, leading=8.5, alignment=1)
     data = [[Paragraph(h.replace("\n", "<br/>"), cell) for h in MONTH_HEADERS]]
@@ -277,4 +280,12 @@ def month_pdf(path, year, month, rows):
     title = ParagraphStyle("title", fontName=BOLD, fontSize=13, leading=16, alignment=1, spaceAfter=4)
     doc = SimpleDocTemplate(str(path), pagesize=landscape(A4), leftMargin=MARGIN, rightMargin=MARGIN,
                             topMargin=MARGIN, bottomMargin=MARGIN)
-    doc.build([Paragraph(f"{year} 年 {month} 月　月總表", title), table])
+    def warning(c, _doc):
+        if pos_warning:
+            c.saveState()
+            c.setFont(BOLD, 9)
+            c.drawString(MARGIN, MARGIN / 2, POS_WARNING)
+            c.restoreState()
+
+    doc.build([Paragraph(f"{year} 年 {month} 月　月總表", title), table],
+              onFirstPage=warning, onLaterPages=warning)

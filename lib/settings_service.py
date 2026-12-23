@@ -392,17 +392,24 @@ class SettingsService:
 
     def create_option(self,p):
         self.repo.require("AttributeField","field_id",p["field_id"],"查無此規格欄")
-        sort = next_sort(self.repo.connection, "AttributeOption", "field_id=?", (p["field_id"],))
-        self.repo.execute("INSERT OR IGNORE INTO AttributeOption(field_id,value,sort) VALUES(?,?,?)",
-                          (p["field_id"], p["value"], sort))
-        if p.get("reactivate"):
-            self.repo.execute("UPDATE AttributeOption SET active=1 WHERE field_id=? AND value=?",
-                              (p["field_id"], p["value"]))
+        option = product_data.find_option(self.repo.connection, p["field_id"], p["value"])
+        if option is None:
+            sort = next_sort(self.repo.connection, "AttributeOption", "field_id=?", (p["field_id"],))
+            self.repo.execute("INSERT INTO AttributeOption(field_id,value,sort) VALUES(?,?,?)",
+                              (p["field_id"], p["value"], sort))
+        elif p.get("reactivate") and not option["active"]:
+            self.repo.execute("UPDATE AttributeOption SET active=1 WHERE option_id=?",
+                              (option["option_id"],))
         return {"ok":True}
 
     def update_option(self,item_id,fields):
         self.repo.require("AttributeOption","option_id",item_id,"查無此選項")
         fields={k:v for k,v in fields.items() if k in {"value","sort","active"} and v is not None}
+        if "value" in fields:
+            current = self.repo.one("SELECT field_id,value FROM AttributeOption WHERE option_id=?", (item_id,))
+            if normalize_key(fields["value"]) != normalize_key(current["value"]) and product_data.find_option(
+                    self.repo.connection, current["field_id"], fields["value"]) is not None:
+                raise ConflictError("此選項值已存在")
         # 停用選項若為規格欄預設值,同交易清空
         if fields.get("active")==0:
             self.repo.execute("UPDATE AttributeField SET default_option_id=NULL WHERE default_option_id=?",(item_id,))
@@ -483,8 +490,11 @@ class SettingsService:
         self.repo.execute(
             "UPDATE AttributeField SET sort=?,required=?,default_option_id=?,active=? WHERE field_id=?",
             (new["sort"], new["required"], new["default_option_id"], new["active"], field_id))
-        if int(new["required"]) != int(cur["required"]):
-            self._sync_required_issues(category_id, field_id, int(new["required"]))
+        was_required = bool(cur["active"] and cur["required"])
+        now_required = bool(new["active"] and new["required"])
+        if now_required != was_required or (not now_required and ("active" in fields or "required" in fields)):
+            # 也清除舊版已停用的欄位殘留標記。
+            self._sync_required_issues(category_id, field_id, now_required)
         return {"ok": True}
 
     def _sync_required_issues(self, category_id, field_id, required):

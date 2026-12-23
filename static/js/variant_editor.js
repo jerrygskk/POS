@@ -12,7 +12,7 @@ window.VariantEditorApp = {
       variant: null,
       fields: [],
       fieldUsage: {},
-      models: [], modelUsage: [],
+      models: [], activeModelIds: [], modelUsage: [],
       attrs: {},
       modelIds: [],
       price: null,
@@ -33,6 +33,10 @@ window.VariantEditorApp = {
   },
   computed: {
     usesModel() { return this.modelMode === "required"; },
+    selectableModels() {
+      return this.models.filter(m => this.activeModelIds.includes(m.model_id)
+        || this.modelIds.includes(m.model_id));
+    },
   },
   methods: {
     async load() {
@@ -43,8 +47,9 @@ window.VariantEditorApp = {
         const context = await API.invoke("desktop.child_window.context", {});
         const product = context.context.product;
         const variant = context.context.variant;
-        const [fields, models, categories, modelUsage] = await Promise.all([
+        const [fields, models, activeModels, categories, modelUsage] = await Promise.all([
           API.categoryFields(product.category_id),
+          API.listModels({all: 1}),
           API.listModels({}),
           API.listCategories({}),
           API.modelUsage(product.category_id,
@@ -57,13 +62,14 @@ window.VariantEditorApp = {
         await window.CatalogFields.loadFieldUsage(
           product.category_id, fields, fieldUsage, ["select", "multi", "tags"],
           window.CatalogFields.usageScope(product));
-        const attrs = window.initFormAttrs(fields, variant.attributes || {});
-        const modelIds = this.modelIdsByNames(variant.models || [], models);
+        const attrs = window.initFormAttrs(fields, variant.attributes || {}, false);
+        const modelIds = variant.model_ids.slice();
+        const activeModelIds = activeModels.map(model => model.model_id);
         const barcodes = (variant.barcodes || []).map(barcode => ({
           ...barcode, existing: true,
         }));
         Object.assign(this, {
-          product, variant, fields, models, modelUsage, fieldUsage, attrs,
+          product, variant, fields, models, activeModelIds, modelUsage, fieldUsage, attrs,
           modelIds, price: variant.price, barcodes, modelMode,
         });
         this.ready = true;
@@ -72,16 +78,6 @@ window.VariantEditorApp = {
       } finally {
         this.loading = false;
       }
-    },
-    modelIdsByNames(names, models) {
-      models = models || this.models;
-      const ids = [];
-      for (const name of names) {
-        const model = models.find(item => (item.alias || item.name) === name)
-          || models.find(item => item.name === name);
-        if (model) ids.push(model.model_id);
-      }
-      return ids;
     },
     removeBarcode(barcode) {
       const index = this.barcodes.indexOf(barcode);

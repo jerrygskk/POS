@@ -215,7 +215,12 @@ window.DailyReportApp = {
     },
     async load(date) {
       this.error = "";
-      this.apply(await call("load", date));
+      this.busy = true;
+      try {
+        this.apply(await call("load", date));
+      } finally {
+        this.busy = false;
+      }
     },
     stepDay(step) {
       if (this.busy || !this.shownDate) return;
@@ -226,6 +231,7 @@ window.DailyReportApp = {
       return this.changeDate();
     },
     async changeDate() {
+      if (this.busy) return;
       const target = this.date;
       if (!target || target === this.shownDate) return;
       if (this.dirty) {
@@ -270,6 +276,7 @@ window.DailyReportApp = {
       return data;
     },
     async save() {
+      if (this.busy) return false;
       this.error = "";
       this.busy = true;
       try {
@@ -328,20 +335,25 @@ window.DailyReportApp = {
       }
     },
     async chooseDb() {
+      if (this.busy) return;
       this.error = "";
+      this.busy = true;
       try {
         const result = await call("choose_db");
         if (!result.cancelled) {
           const keep = this.dirty ? JSON.parse(JSON.stringify(this.form)) : null;
-          await this.load(this.shownDate);
+          this.apply(await call("load", this.shownDate));
           // 換資料庫只影響自動帶入的數字,未儲存的手填內容保留
           if (keep) this.form = keep;
         }
       } catch (error) {
         this.error = error.message;
+      } finally {
+        this.busy = false;
       }
     },
     async exportPdf(kind) {
+      if (this.busy) return;
       this.error = "";
       if (this.dirty) {
         await PosConfirm.notify("目前的修改尚未儲存，請先儲存再匯出。");

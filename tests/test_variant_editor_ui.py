@@ -204,6 +204,10 @@ const context = {
   document:{addEventListener:()=>{}},
 };
 vm.createContext(context);
+const apiStub = context.API;
+vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), context);
+vm.runInContext("globalThis.API = API;", context);
+Object.assign(context.API, apiStub);
 vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
 const config = context.window.VariantEditorApp;
 function mkState(extra) {
@@ -220,7 +224,7 @@ function done(){ process.stdout.write(JSON.stringify(out)); }
 BODY
 '''.replace("BODY", body)
         result = subprocess.run(
-            ["node", "-e", script, str(JS)], cwd=ROOT,
+            ["node", "-e", script, str(JS), str(JS.with_name("api.js"))], cwd=ROOT,
             text=True, capture_output=True, encoding="utf-8",
         )
         if result.returncode != 0:
@@ -233,26 +237,28 @@ API.invoke = async action => ({
   page:"variant_editor",
   context:{
     product:{product_id:3,category_id:5,name:"殼"},
-    variant:{variant_id:7,attributes:{顏色:"紅"},price:490,
-      models:["17 Pro"],barcodes:[{barcode:"B1",source:"factory"}]},
+    variant:{variant_id:7,attributes:{},price:490,
+      models:["17 Pro"],model_ids:[21],barcodes:[{barcode:"B1",source:"factory"}]},
   },
 });
-API.categoryFields = async () => [{field_id:11,name:"顏色",field_type:"select"}];
+API.categoryFields = async () => [{field_id:11,name:"顏色",field_type:"select",default_value:"紅"}];
 API.modelUsage = async () => [];
 API.listCategories = async () => [{category_id:5, model_mode:"required"}];
-API.listModels = async () => [
-  {model_id:21,name:"iPhone 17 Pro",alias:"17 Pro",brand_name:"iPhone"},
-  {model_id:22,name:"iPhone 17",alias:"17",brand_name:"iPhone"},
+API.listModels = async ({all}) => [
+  {model_id:22,name:"同名",alias:"17 Pro",brand_name:"iPhone"},
+  ...(all ? [{model_id:21,name:"iPhone 17 Pro",alias:"17 Pro",brand_name:"iPhone"},
+             {model_id:23,name:"未掛停用",brand_name:"iPhone"}] : []),
 ];
 window.CatalogFields = {
   loadFieldsWithOptions: async (fields, into) => { into[11]=[{value:"紅"}]; },
   loadFieldUsage: async (cid, fields, into) => { into[11]=[{value:"紅",active:true}]; },
   usageScope: product => ({brand_id:product.brand_id ?? null, product_id:product.product_id}),
 };
-window.initFormAttrs = (fields, attrs) => ({...attrs});
 const s = mkState();
 (async()=>{
   await s.load();
+  out.createAttrs = window.initFormAttrs(s.fields, {});
+  out.modelChoices = s.selectableModels.map(item => item.model_id);
   out.product = s.product;
   out.variantId = s.variant.variant_id;
   out.attrs = s.attrs;
@@ -266,7 +272,9 @@ const s = mkState();
 ''')
         self.assertEqual(out["product"]["product_id"], 3)
         self.assertEqual(out["variantId"], 7)
-        self.assertEqual(out["attrs"], {"顏色": "紅"})
+        self.assertEqual(out["attrs"], {"顏色": ""})
+        self.assertEqual(out["createAttrs"], {"顏色": "紅"})
+        self.assertEqual(out["modelChoices"], [22, 21])
         self.assertEqual(out["modelIds"], [21])
         self.assertEqual(out["price"], 490)
         self.assertEqual(out["barcodes"], [
@@ -286,7 +294,7 @@ API.invoke = async action => {
     throw new Error("context failed");
   return {page:"variant_editor",
     context:{product:{product_id:3,category_id:5,name:"殼"},
-      variant:{variant_id:7,attributes:{顏色:"紅"},price:490,models:[],barcodes:[]}}};
+      variant:{variant_id:7,attributes:{顏色:"紅"},price:490,models:[],model_ids:[],barcodes:[]}}};
 };
 API.categoryFields = async () => {
   if (failure === "fields") throw new Error("fields failed");

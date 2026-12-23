@@ -52,6 +52,30 @@ class RequiredReminderSalesTests(FacadeTestCase):
         self.assertEqual(self._checkout()["total"], 100)
         self.assertEqual(self.invoke("barcodes.scan", {"code": "REMINDER"})["matches"][0]["status"], "active")
 
+    def test_required_reminder_follows_active_flag(self):
+        for active, expected in ((0, {}), (1, {"missing_required": 1})):
+            self.invoke("categories.set_field", {
+                "category_id": self.cid, "field_id": self.note_fid, "fields": {"active": active},
+            })
+            self.assertEqual(self.invoke("variants.issues", {})["by_type"], expected)
+            self.assertEqual(self.invoke("barcodes.scan", {"code": "REMINDER"})["matches"][0]["status"], "active")
+
+    def test_resolving_signature_refreshes_the_other_variant(self):
+        self.invoke("categories.set_field", {
+            "category_id": self.cid, "field_id": self.note_fid, "fields": {"required": 0},
+        })
+        with get_conn(self.db) as conn:
+            other = conn.execute("INSERT INTO Variant(product_id,price) VALUES(?,100)", (self.pid,)).lastrowid
+            conn.execute(
+                "INSERT INTO VariantAttribute(variant_id,field_id,option_id) "
+                "SELECT ?,field_id,option_id FROM VariantAttribute WHERE variant_id=?", (other, self.vid))
+            conn.execute("INSERT INTO VariantIssue(variant_id,issue_type,related_variant_id) "
+                         "VALUES(?,'duplicate_signature',?)", (self.vid, other))
+        self.assertEqual(self.invoke("barcodes.scan", {"code": "REMINDER"})["matches"][0]["status"], "issue")
+        self.invoke("variants.update", {"id": other, "fields": {"attributes": {"finish": "gloss", "note": "區別"}}})
+        self.assertEqual(self.invoke("variants.issues", {})["by_type"], {})
+        self.assertEqual(self._checkout()["total"], 100)
+
     def test_active_duplicate_signature_still_blocks_sale_and_scan(self):
         self.invoke("categories.set_field", {
             "category_id": self.cid, "field_id": self.note_fid,

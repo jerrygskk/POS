@@ -152,8 +152,8 @@ window.fmtAttr = function (row) {
 };
 
 // 依欄型初始化表單屬性值:multi=陣列、tags=逗號字串、select 有預設即帶入。
-// existing 為既有變體屬性(編輯時傳入),既有值優先於預設。
-window.initFormAttrs = function (fields, existing) {
+// 只有建檔帶預設；編輯時空白本身就是既有資料。
+window.initFormAttrs = function (fields, existing, useDefaults = true) {
   existing = existing || {};
   const a = {};
   for (const f of (fields || [])) {
@@ -164,7 +164,7 @@ window.initFormAttrs = function (fields, existing) {
       a[f.name] = Array.isArray(cur) ? cur.join(", ") : (cur || "");
     else if (cur != null && cur !== "")
       a[f.name] = cur;
-    else if (f.field_type === "select" && f.default_value)
+    else if (useDefaults && f.field_type === "select" && f.default_value)
       a[f.name] = f.default_value;
     else
       a[f.name] = "";

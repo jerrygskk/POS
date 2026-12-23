@@ -306,6 +306,29 @@ class VariantBatchTests(ConnTestCase):
         self.assertTrue(row["active"])
         conn.close()
 
+    def test_legacy_equivalent_option_prefers_exact_value(self):
+        # 舊資料可能保留全形或大小寫不同的同義選項，仍需精確對到原編號。
+        for inactive, active in (("BLUE", "Blue"), ("Red", "Ｒｅｄ")):
+            with self.subTest(inactive=inactive, active=active):
+                conn = self._fresh()
+                conn.execute("INSERT INTO AttributeOption(field_id,value,sort,active) VALUES(?,?,9,0)",
+                             (self.color_fid, inactive))
+                expected_id = conn.execute("INSERT INTO AttributeOption(field_id,value,sort) VALUES(?,?,10)",
+                                           (self.color_fid, active)).lastrowid
+                conn.commit()
+                conn.close()
+                def payload(value):
+                    return {"product_id": self.pid, "drafts": [
+                        {"barcodes": [{"source": "store"}], "draft_id": "a", "attributes": {"顏色": value}}]}
+                pre = self.facade.invoke("variants.batch_precheck", payload(inactive))
+                self.assertEqual([e["code"] for e in pre["results"][0]["errors"]], ["option_inactive"])
+                result = self.facade.invoke("variants.batch_create", payload(active))
+                self.assertEqual(result["created_option_ids"], [])
+                conn = self._fresh()
+                got = conn.execute("SELECT COUNT(*) FROM VariantAttribute WHERE option_id=?", (expected_id,)).fetchone()
+                conn.close()
+                self.assertEqual(got[0], 1)
+
     def test_disabled_option_is_error_not_reactivated(self):
         # 文件規則:建檔不重新啟用停用選項;預檢就列為錯誤,送出整批拒絕
         conn = self._fresh()

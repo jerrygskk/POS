@@ -12,8 +12,9 @@ window.PosComponents["sortable-list"] = {
            autoSave: { type: Boolean, default: false },
            // disabled:清單被過濾時要關掉排序——畫面上只剩部分項目,
            // 送出的順序會把沒顯示的那些擠掉(排序 API 是依序重編 1..N)。
-           disabled: { type: Boolean, default: false } },
-  emits: ["save", "pending"],
+           disabled: { type: Boolean, default: false },
+           moveGroupKey: { type: String, default: "" } },
+  emits: ["save", "pending", "blocked"],
   data() { return { rows: [], dirty: false, dragIdx: null, overIdx: null }; },
   watch: {
     items: { immediate: true,
@@ -22,6 +23,10 @@ window.PosComponents["sortable-list"] = {
   methods: {
     moveRow(src, dst) {
       if (this.disabled || src === dst || src < 0 || dst < 0) return;
+      if (this.moveGroupKey && this.rows[src][this.moveGroupKey] !== this.rows[dst][this.moveGroupKey]) {
+        this.$emit("blocked");
+        return;
+      }
       this.rows.splice(dst, 0, this.rows.splice(src, 1)[0]);
       this.dirty = true;
       const ids = this.rows.map(r => r[this.itemKey]);

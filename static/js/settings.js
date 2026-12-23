@@ -59,10 +59,7 @@ window.PosPages["page-settings"] = {
       const q = this.modelQuery.trim().toLowerCase();
       const match = (m) => !q || [m.name, m.alias, m.device_type_name]
         .some(v => String(v || "").toLowerCase().includes(q));
-      const g = {};
-      for (const m of this.models)
-        if (match(m)) (g[m.brand_name] = g[m.brand_name] || []).push(m);
-      return Object.keys(g).map(brand => ({ brand, items: g[brand] }));
+      return this._groupModels(this.models.filter(match));
     },
     // 名稱正由廠牌自動帶入(還沒被手動改過)
     autoNameActive() {
@@ -171,16 +168,19 @@ window.PosPages["page-settings"] = {
       clearTimeout(this._errorTimer);
       this._errorTimer = setTimeout(() => { this.pageError = ""; }, 5000);
     },
-    async reloadAll() {
+    async reloadAll(preserveEdits = true, discardKind = null) {
+      if (preserveEdits) return this.keepEdits(discardKind, () => this.reloadAll(false));
       await this.guard(async () => {
-        this.categories = await API.listCategories({ all: 1 });
-        this.brands = await API.listBrands({ all: 1 });
-        this.phoneBrands = await API.listPhoneBrands({ all: 1 });
-        this.deviceTypes = await API.listDeviceTypes({ all: 1 });
-        this.models = await API.listModels({ all: 1 });
-        this.payments = await API.listPayments();
-        this.idleLogoutMin = String((await API.idleLogout()).minutes);
-        this.backupDir = (await API.backupDir()).path;
+        // 遠端讀取中若某一清單失敗，不應用部分結果蓋掉還能編輯的內容。
+        const categories = await API.listCategories({ all: 1 });
+        const brands = await API.listBrands({ all: 1 });
+        const phoneBrands = await API.listPhoneBrands({ all: 1 });
+        const deviceTypes = await API.listDeviceTypes({ all: 1 });
+        const models = await API.listModels({ all: 1 });
+        const payments = await API.listPayments();
+        const idleLogoutMin = String((await API.idleLogout()).minutes);
+        const backupDir = (await API.backupDir()).path;
+        Object.assign(this, { categories, brands, phoneBrands, deviceTypes, models, payments, idleLogoutMin, backupDir });
         this._takeSnap();
         if (!this.categories.some(c => c.category_id === this.selCatId))
           this.selCatId = this.categories.length ? this.categories[0].category_id : null;
@@ -632,10 +632,12 @@ window.PosPages["page-settings"] = {
           delete this.pendingSort[kind];
         }
         if (kind === "models") {
-          for (const ids of Object.values(this.pendingModelSort)) await API[m.sort](ids);
+          for (const group of this._groupModels(this.models))
+            if (this.pendingModelSort[group.brand])
+              await API[m.sort](group.items.map(item => item.model_id));
           this.pendingModelSort = {};
         }
-        await this.reloadAll();
+        await this.reloadAll(true, kind);
       });
     },
     async toggleActive(kind, item) {
@@ -654,39 +656,82 @@ window.PosPages["page-settings"] = {
       const edits = {};
       for (const it of (this[kind] || [])) {
         const body = this._itemBody(kind, it);
-        if (this.snap[kind + ":" + it[m.id]] !== JSON.stringify(body))
-          edits[it[m.id]] = body;
+        const saved = JSON.parse(this.snap[kind + ":" + it[m.id]] || "{}");
+        const changed = Object.fromEntries(Object.entries(body).filter(([key, value]) => value !== saved[key]));
+        if (Object.keys(changed).length) edits[it[m.id]] = changed;
       }
       return edits;
     },
+    _groupModels(models) {
+      const g = {};
+      for (const m of models)
+        (g[m.brand_name] = g[m.brand_name] || []).push(m);
+      const rank = new Map(this.deviceTypes.map((type, i) => [type.device_type_id, i]));
+      return Object.keys(g).map(brand => {
+        const byType = new Map();
+        for (const row of g[brand]) {
+          if (!byType.has(row.device_type_id)) byType.set(row.device_type_id, []);
+          byType.get(row.device_type_id).push(row);
+        }
+        const ids = this.pendingModelSort[brand] || [];
+        const items = [...byType].sort(([a], [b]) =>
+          (rank.get(a) ?? rank.size) - (rank.get(b) ?? rank.size))
+          .flatMap(([, rows]) => this._orderRows(rows, ids, "model_id"));
+        return { brand, items };
+      });
+    },
+    _orderRows(rows, ids, key) {
+      if (!ids.length) return rows;
+      const byId = new Map(rows.map(row => [row[key], row]));
+      const ordered = ids.filter(id => byId.has(id)).map(id => byId.get(id));
+      const included = new Set(ordered);
+      let i = 0;
+      return rows.map(row => included.has(row) ? ordered[i++] : row);
+    },
     _restoreEdits(kind, edits) {
       const m = _MAINT[kind];
+      const validTypes = new Set(this.deviceTypes.map(type => type.device_type_id));
+      let missingType = false;
       for (const it of (this[kind] || [])) {
         const body = edits[it[m.id]];
         if (!body) continue;
-        for (const key of Object.keys(body)) it[key] = body[key];
+        for (const [key, value] of Object.entries(body)) {
+          if (kind === "models" && key === "device_type_id"
+              && value !== it.device_type_id && !validTypes.has(value)) {
+            missingType = true;
+          } else it[key] = value;
+        }
       }
       // 拖過但沒儲存的順序:剔除已不存在的 id(剛被刪掉的那筆)
       const alive = new Set((this[kind] || []).map(it => it[m.id]));
-      if (this.pendingSort[kind])
+      if (this.pendingSort[kind]) {
         this.pendingSort[kind] = this.pendingSort[kind].filter(id => alive.has(id));
+        this[kind] = this._orderRows(this[kind], this.pendingSort[kind], m.id);
+      }
       if (kind === "models")
-        for (const brand of Object.keys(this.pendingModelSort))
-          this.pendingModelSort[brand] =
-            this.pendingModelSort[brand].filter(id => alive.has(id));
+        for (const brand of Object.keys(this.pendingModelSort)) {
+          const ids = this.pendingModelSort[brand].filter(id => alive.has(id));
+          if (ids.length > 1) this.pendingModelSort[brand] = ids;
+          else delete this.pendingModelSort[brand];
+        }
+      if (missingType) this.showError("草稿引用的裝置類型已刪除，已恢復該筆型號原有的類型。", "models");
     },
     // 包住「會重新載入」的動作:動作前收起未儲存的修改,動作後貼回去
-    async keepEdits(kind, operation) {
-      const edits = this._collectEdits(kind);
-      await operation();
-      this._restoreEdits(kind, edits);
+    async keepEdits(discardKind, operation) {
+      const edits = Object.fromEntries(Object.keys(_MAINT).filter(kind => kind !== discardKind)
+        .map(kind => [kind, this._collectEdits(kind)]));
+      try {
+        await operation();
+      } finally {
+        for (const [kind, rows] of Object.entries(edits)) this._restoreEdits(kind, rows);
+      }
     },
     async deleteItem(kind, item) {
       this.errorScope = kind;
       const m = _MAINT[kind];
       if (!await PosConfirm.ask(`確定刪除${m.label}「${item.name}」?刪除後無法復原。`,
                                 { danger: true })) return;
-      await this.keepEdits(kind, () => this.guard(async () => {
+      await this.keepEdits(null, () => this.guard(async () => {
         await API[m.delete](item[m.id]);
         if (this.openBrand === item[m.id]) {
           this.brandLoadSeq++;
@@ -694,7 +739,7 @@ window.PosPages["page-settings"] = {
           this.openBrandName = "";
           this.brandCatChecked = {};
         }
-        await this.reloadAll();
+        await this.reloadAll(false);
       }));
     },
     async saveSort(kind, ids) {
@@ -740,7 +785,7 @@ window.PosPages["page-settings"] = {
       this.errorScope = kind;
       delete this.pendingSort[kind];
       if (kind === "models") this.pendingModelSort = {};
-      await this.guard(() => this.reloadAll());
+      await this.guard(() => this.reloadAll(true, kind));
     },
     async _applyNewSeq(kind, list, newId) {
       const t = (this.newSeq[kind] || "").trim();
@@ -751,17 +796,17 @@ window.PosPages["page-settings"] = {
       const pos = Math.min(Math.max(parseInt(t, 10), 1), ids.length + 1);
       ids.splice(pos - 1, 0, newId);
       await API[m.sort](ids);
-      await this.reloadAll();
+      await this.reloadAll(false);
     },
     async addItem(kind) {
       this.errorScope = kind;
       const m = _MAINT[kind];
       const name = (this.newItem[kind] || "").trim();
       if (!name) { this.showError(`請輸入${m.label}名稱`, kind); return; }
-      await this.keepEdits(kind, () => this.guard(async () => {
+      await this.keepEdits(null, () => this.guard(async () => {
         const r = await API[m.create]({ name });
         this.newItem[kind] = "";
-        await this.reloadAll();
+        await this.reloadAll(false);
         await this._applyNewSeq(kind, this[kind], r[m.id]);
       }));
     },
@@ -770,12 +815,12 @@ window.PosPages["page-settings"] = {
       const pbid = this.newModel.phone_brand_id, dtid = this.newModel.device_type_id;
       const name = this.newModel.name.trim();
       if (!pbid || !dtid || !name) { this.showError("請選擇機型品牌、裝置類型並輸入型號名稱"); return; }
-      await this.keepEdits("models", () => this.guard(async () => {
+      await this.keepEdits(null, () => this.guard(async () => {
         const r = await API.createModel({ phone_brand_id: pbid, device_type_id: dtid, name });
         // 品牌與類型留著:連續建同品牌同類型的型號不用每次重選
         this.newModel = { phone_brand_id: pbid, device_type_id: dtid, name: "" };
-        await this.reloadAll();
-        const grp = this.models.filter(m => m.phone_brand_id === pbid);
+        await this.reloadAll(false);
+        const grp = this.models.filter(m => m.phone_brand_id === pbid && m.device_type_id === dtid);
         await this._applyNewSeq("models", grp, r.model_id);
       }));
     },

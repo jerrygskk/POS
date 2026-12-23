@@ -364,6 +364,49 @@ s.reloadAll = async () => {
         self.assertEqual(out["pending"], {"iPhone": [2, 1, 4, 5]})  # 順序剔除已刪 id
         self.assertTrue(out["stillUnsaved"])
 
+    def test_device_sort_keeps_model_draft_and_visible_order(self):
+        out = self._run(self._models() + r'''
+const saved = models.map(m => ({ ...m, device_type_id: 1 }));
+const s = mkState({ models: saved.map(m => ({ ...m })) });
+for (const [key, rows] of Object.entries({
+  Categories: [], Brands: [], PhoneBrands: [], DeviceTypes: [{device_type_id:1,name:"手機"}],
+  Models: saved, Payments: [],
+})) API["list" + key] = async () => rows.map(row => ({...row}));
+API.idleLogout = async () => ({minutes:5});
+API.backupDir = async () => ({path:""});
+API.sortDeviceTypes = async () => {};
+s._takeSnap();
+s.models[0].alias = "別名草稿";
+s.onModelSortPending("iPhone", [2, 1, 3, 4, 5]);
+(async () => {
+  await s.saveSort("deviceTypes", [1]);
+  const first = page.computed.modelGroups.call(s)[0];
+  out.ids = first.items.map(row => row.model_id);
+  out.alias = first.items[1].alias;
+  out.dirty = s.hasUnsaved("models");
+  done();
+})();
+''')
+        self.assertEqual(out, {"ids": [2, 1, 3, 4, 5], "alias": "別名草稿", "dirty": True})
+
+    def test_model_sort_rejects_cross_type_and_leave_draft_untouched(self):
+        out = self._run(r'''
+const path = require("path");
+vm.runInContext(fs.readFileSync(path.join(path.dirname(process.argv[3]), "sortable.js"), "utf8"), context);
+const component = window.PosComponents["sortable-list"];
+const s = {rows:[{model_id:1,device_type_id:1},{model_id:2,device_type_id:1},{model_id:3,device_type_id:2}],
+  itemKey:"model_id", moveGroupKey:"device_type_id", dirty:false, events:[],
+  $emit(...args) { this.events.push(args); }};
+s.moveRow = component.methods.moveRow.bind(s);
+s.moveRow(0, 2);
+out.blocked = [s.dirty, s.rows.map(row => row.model_id), s.events.slice()];
+s.moveRow(0, 1);
+out.withinType = s.events[1];
+done();
+''')
+        self.assertEqual(out["blocked"], [False, [1, 2, 3], [["blocked"]]])
+        self.assertEqual(out["withinType"], ["pending", [2, 1, 3]])
+
     def test_unsaved_notice_covers_pending_model_order(self):
         out = self._run(self._models() + r'''
 const s = mkState({ models });

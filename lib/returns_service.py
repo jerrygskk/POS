@@ -165,7 +165,7 @@ class ReturnsService:
         paid = allocate_paid(lines, sale["total"])
         used = self.repo.all(
             "SELECT i.sale_item_id,i.qty,"
-            "CASE WHEN s.business_date IS NOT NULL THEN i.refund_approved ELSE i.refund_request END amount,s.return_id "
+            "CASE WHEN s.business_date IS NOT NULL THEN i.refund_approved ELSE i.refund_request END amount,s.return_id,s.kind "
             "FROM ReturnItem i JOIN ReturnSession s ON s.return_id=i.return_id "
             "WHERE s.sale_id=? AND s.return_id<>? AND s.status<>'cancelled' "
             "AND (i.disposition IS NULL OR i.disposition<>'reject')", (sid,rid))
@@ -173,7 +173,10 @@ class ReturnsService:
         for row, amount in zip(lines, paid):
             taken = [u for u in used if u["sale_item_id"] == row["item_id"]]
             left_qty = row["qty"] - sum(u["qty"] for u in taken)
-            left_amount = amount - sum(u["amount"] or 0 for u in taken)
+            # 返修占用額度，不算現金退款。合計後捨去零頭，單筆先退的一般退貨仍可用原四捨五入額。
+            repair_qty = sum(u["qty"] for u in taken if u["kind"] == "repair")
+            repair_share = amount * repair_qty // row["qty"]
+            left_amount = amount - sum(u["amount"] or 0 for u in taken) - repair_share
             row.update(line_paid=amount, returnable_qty=max(0,left_qty), remaining_amount=max(0,left_amount),
                        refund_limit=max(0,left_amount), selected_item_id=chosen.get(row["item_id"]),
                        occupied_returns=sorted({u["return_id"] for u in taken}),
